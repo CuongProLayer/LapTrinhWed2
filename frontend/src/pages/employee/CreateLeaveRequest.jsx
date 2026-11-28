@@ -115,16 +115,8 @@ export const CreateLeaveRequest = () => {
     }
 
     if (previewCalculation) {
-      if (previewCalculation.totalWorkingDays <= 0) {
-        toast.error('Khoảng thời gian đã chọn không có ngày làm việc nào (rơi vào T7, CN hoặc Ngày lễ).');
-        return;
-      }
-      if (previewCalculation.isOutOfBalance) {
-        toast.error('Bạn đã hết ngày nghỉ cho loại phép này. Không thể gửi đơn.');
-        return;
-      }
-      if (previewCalculation.isExceedingBalance) {
-        toast.error(`Số ngày xin nghỉ (${previewCalculation.requestedDays} ngày) vượt quá số ngày phép còn lại (${previewCalculation.availableDays} ngày).`);
+      if (!previewCalculation.canSubmit) {
+        toast.error(previewCalculation.errorMessage || previewCalculation.message || 'Đơn nghỉ không hợp lệ. Vui lòng kiểm tra lại.');
         return;
       }
     }
@@ -156,20 +148,46 @@ export const CreateLeaveRequest = () => {
     calculating ||
     !formData.reason?.trim() ||
     !previewCalculation ||
-    previewCalculation.totalWorkingDays <= 0 ||
-    previewCalculation.isOutOfBalance ||
-    previewCalculation.isExceedingBalance;
+    !previewCalculation.canSubmit;
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-slate-800 tracking-tight">Tạo đơn xin nghỉ phép</h1>
         <p className="text-sm text-slate-500 mt-1">
-          Hệ thống sẽ tự động tính toán số ngày nghỉ làm việc thực tế, kiểm soát quỹ phép và loại trừ Thứ 7, Chủ Nhật, ngày lễ.
+          Hệ thống sẽ tự động tính toán số ngày nghỉ làm việc thực tế, kiểm soát giới hạn trần 12 ngày/năm và tối đa 3 người nghỉ/ngày.
         </p>
       </div>
 
       <form onSubmit={handleSubmit} className="bg-white rounded-3xl border border-slate-100 shadow-xs p-8 space-y-6">
+        {/* Banner Hạn mức trần năm */}
+        <div className="bg-gradient-to-r from-blue-50/90 via-indigo-50/80 to-sky-50 border border-blue-200/80 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shadow-xs">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center font-extrabold text-xs shadow-sm shrink-0">
+              12N
+            </div>
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wider text-blue-900">
+                Hạn mức trần năm {new Date(formData.startDate || Date.now()).getFullYear()}
+              </p>
+              <p className="text-sm font-semibold text-slate-700">
+                Đã dùng & chờ duyệt:{' '}
+                <span className="font-bold text-blue-700">
+                  {previewCalculation?.annualUsedAndPending ?? 0}
+                </span>{' '}
+                ngày — Còn lại:{' '}
+                <span className="font-extrabold text-indigo-700 text-base">
+                  {previewCalculation?.annualRemainingDays ?? 12}
+                </span>{' '}
+                / 12 ngày
+              </p>
+            </div>
+          </div>
+          <div className="text-xs text-slate-600 bg-white/80 px-3 py-1.5 rounded-xl border border-blue-100/60 font-medium shrink-0">
+            Giới hạn tối đa <strong className="text-rose-600">3 người</strong> nghỉ/ngày
+          </div>
+        </div>
+
         {/* Loại phép */}
         <div>
           <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
@@ -192,7 +210,7 @@ export const CreateLeaveRequest = () => {
                   label = `${t.name} (Còn lại: ${remaining} / ${total} ngày)`;
                 }
               } else {
-                label = `${t.name} (Không giới hạn quỹ phép)`;
+                label = t.name;
               }
 
               return (
@@ -228,11 +246,7 @@ export const CreateLeaveRequest = () => {
               required
               value={formData.endDate}
               min={formData.startDate}
-              max={
-                previewCalculation?.isLimitedType && previewCalculation?.maxAllowedEndDate
-                  ? previewCalculation.maxAllowedEndDate
-                  : undefined
-              }
+              max={previewCalculation?.maxAllowedEndDate || undefined}
               onChange={(e) => setFormData({ ...formData, endDate: e.target.value })}
               className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
@@ -263,7 +277,64 @@ export const CreateLeaveRequest = () => {
             </div>
           </div>
         ) : previewCalculation ? (
-          previewCalculation.isOutOfBalance ? (
+          previewCalculation.isOverlapping ? (
+            <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 flex items-start gap-3">
+              <AlertCircle className="w-5 h-5 text-rose-600 mt-0.5 shrink-0" />
+              <div className="flex-1 text-sm text-rose-800">
+                <p className="font-bold text-rose-900">
+                  Trùng lịch với đơn nghỉ phép đã có!
+                </p>
+                <p className="text-xs text-rose-700 mt-1">
+                  {previewCalculation.errorMessage || previewCalculation.message}
+                </p>
+                <p className="text-xs font-semibold text-rose-800 mt-1">
+                  Vui lòng kiểm tra lại lịch sử đơn hoặc chọn khoảng ngày khác. Nút nộp đơn đã bị khóa.
+                </p>
+              </div>
+            </div>
+          ) : previewCalculation.isAnnualLimitExceeded ? (
+            <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 flex items-start gap-3">
+              <AlertCircle className="w-5 h-5 text-rose-600 mt-0.5 shrink-0" />
+              <div className="flex-1 text-sm text-rose-800">
+                <p className="font-bold text-rose-900">
+                  Vượt quá giới hạn trần 12 ngày nghỉ/năm!
+                </p>
+                <p className="text-xs text-rose-700 mt-1">
+                  {previewCalculation.errorMessage || previewCalculation.message}
+                </p>
+                {previewCalculation.maxAllowedEndDate && (
+                  <p className="text-xs text-rose-700 mt-1">
+                    Gợi ý: Ngày kết thúc tối đa cho phép là <strong>{previewCalculation.maxAllowedEndDate}</strong>.
+                  </p>
+                )}
+                <p className="text-xs font-semibold text-rose-800 mt-1">
+                  Tổng số ngày nghỉ trong 1 năm dương lịch không được vượt quá 12 ngày. Nút nộp đơn đã bị khóa.
+                </p>
+              </div>
+            </div>
+          ) : previewCalculation.isDailyQuotaExceeded ? (
+            <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 flex items-start gap-3">
+              <AlertCircle className="w-5 h-5 text-rose-600 mt-0.5 shrink-0" />
+              <div className="flex-1 text-sm text-rose-800">
+                <p className="font-bold text-rose-900">
+                  Đã kín số lượng tối đa 3 người nghỉ trong cùng 1 ngày!
+                </p>
+                <p className="text-xs text-rose-700 mt-1">
+                  {previewCalculation.errorMessage || previewCalculation.message}
+                </p>
+                {previewCalculation.fullDates && previewCalculation.fullDates.length > 0 && (
+                  <ul className="list-disc list-inside text-xs text-rose-700 mt-1 space-y-0.5">
+                    {previewCalculation.fullDates.map((fd, i) => (
+                      <li key={i}>Ngày kín suất: <strong>{fd}</strong></li>
+                    ))}
+                  </ul>
+                )}
+                <p className="text-xs font-semibold text-rose-800 mt-1">
+                  Vui lòng đổi sang khoảng ngày khác để đăng ký nghỉ. Nút nộp đơn đã bị khóa.
+                </p>
+              </div>
+            </div>
+          ) : previewCalculation.isOutOfBalance ? (
             <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 flex items-start gap-3">
               <AlertCircle className="w-5 h-5 text-rose-600 mt-0.5 shrink-0" />
               <div className="flex-1 text-sm text-rose-800">
@@ -271,7 +342,7 @@ export const CreateLeaveRequest = () => {
                   Bạn đã sử dụng hết quỹ phép cho loại nghỉ này (Còn lại: 0 ngày).
                 </p>
                 <p className="text-xs text-rose-700 mt-1">
-                  Vui lòng chọn loại nghỉ khác (ví dụ: Nghỉ không lương) nếu bạn cần xin nghỉ thêm. Nút nộp đơn đã bị khóa.
+                  Vui lòng chọn loại nghỉ khác nếu bạn cần xin nghỉ thêm. Nút nộp đơn đã bị khóa.
                 </p>
               </div>
             </div>
@@ -318,15 +389,9 @@ export const CreateLeaveRequest = () => {
                     <span> và {previewCalculation.holidayDaysCount} ngày lễ ({previewCalculation.holidaysEncountered?.join(', ')})</span>
                   )}.
                 </p>
-                {previewCalculation.isLimitedType ? (
-                  <p className="text-xs font-semibold text-emerald-800 mt-1.5 pt-1.5 border-t border-emerald-200">
-                    Quỹ phép hiện có: {previewCalculation.availableDays} ngày | Còn lại sau khi gửi đơn: <span className="underline font-bold">{previewCalculation.remainingAfterRequest} ngày</span>
-                  </p>
-                ) : (
-                  <p className="text-xs font-medium text-emerald-800 mt-1">
-                    Loại phép này không giới hạn hạn mức số ngày nghỉ.
-                  </p>
-                )}
+                <p className="text-xs font-semibold text-emerald-800 mt-1.5 pt-1.5 border-t border-emerald-200">
+                  {previewCalculation.message}
+                </p>
               </div>
             </div>
           )

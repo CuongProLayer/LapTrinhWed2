@@ -84,10 +84,18 @@ public class LeaveDaysCalculationResultDto
     public decimal RequestedDays { get; set; }
     public decimal? AvailableDays { get; set; }
     public decimal? RemainingAfterRequest { get; set; }
+    public decimal AnnualUsedAndPending { get; set; }
+    public decimal AnnualRemainingDays { get; set; }
     public string? MaxAllowedEndDate { get; set; }
     public bool IsLimitedType { get; set; }
     public bool IsOutOfBalance { get; set; }
     public bool IsExceedingBalance { get; set; }
+    public bool IsAnnualLimitExceeded { get; set; }
+    public bool IsDailyQuotaExceeded { get; set; }
+    public List<string> FullDates { get; set; } = new();
+    public bool IsOverlapping { get; set; }
+    public bool CanSubmit { get; set; }
+    public string? ErrorMessage { get; set; }
     public string Message { get; set; } = string.Empty;
     public int WeekendDaysCount { get; set; }
     public int HolidayDaysCount { get; set; }

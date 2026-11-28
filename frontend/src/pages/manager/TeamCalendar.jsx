@@ -19,12 +19,13 @@ export const TeamCalendar = () => {
     setLoading(true);
     try {
       const res = await leaveApi.getRequests({
-        status: 'Approved',
         fromDate: new Date(year, month, 1).toISOString(),
         toDate: new Date(year, month + 1, 0).toISOString(),
-        pageSize: 100,
+        pageSize: 200,
       });
-      setLeaveRequests(res.items || res.data || []);
+      const all = res.items || res.data || [];
+      // Lấy các đơn Approved và Pending đang có hiệu lực để kiểm soát giới hạn 3 người/ngày
+      setLeaveRequests(all.filter((r) => r.status === 'Approved' || r.status === 'Pending'));
     } catch (err) {
       toast.error('Lỗi khi tải lịch nghỉ phòng ban.');
     } finally {
@@ -145,9 +146,18 @@ export const TeamCalendar = () => {
                   </span>
 
                   {dayLeaves.length > 0 && (
-                    <span className="text-[10px] font-bold px-1.5 py-0.5 bg-rose-100 text-rose-700 rounded-md">
-                      {dayLeaves.length} nghỉ
-                    </span>
+                    dayLeaves.length >= 3 ? (
+                      <span
+                        className="text-[10px] font-bold px-1.5 py-0.5 bg-rose-600 text-white rounded-md flex items-center gap-1 shadow-xs animate-pulse"
+                        title="Đã đạt giới hạn tối đa 3 người nghỉ trong ngày này"
+                      >
+                        Đầy ({dayLeaves.length}/3)
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 bg-rose-100 text-rose-700 rounded-md">
+                        {dayLeaves.length}/3 nghỉ
+                      </span>
+                    )
                   )}
                 </div>
 

@@ -13,6 +13,9 @@ public class LeaveRequestService : ILeaveRequestService
     private readonly IUnitOfWork _uow;
     private readonly INotificationService _notificationService;
 
+    public const decimal MaxLeaveDaysPerYear = 12m;
+    public const int MaxConcurrentLeavesPerDay = 3;
+
     public LeaveRequestService(IUnitOfWork uow, INotificationService notificationService)
     {
         _uow = uow;
@@ -22,7 +25,9 @@ public class LeaveRequestService : ILeaveRequestService
     /// <summary>
     /// 1. Tính số ngày nghỉ thực tế: Bỏ qua T7, CN và các ngày lễ trong bảng Holidays.
     /// Hỗ trợ nghỉ nửa ngày (0.5) cho ca Sáng/Chiều.
-    /// Kiểm soát hạn mức quỹ phép và tính ngày kết thúc tối đa (maxAllowedEndDate).
+    /// Khóa cứng 2 quy tắc:
+    /// - Trần tối đa 12 ngày/năm cho mỗi nhân sự (tổng Approved + Pending, bao gồm mọi loại phép).
+    /// - Giới hạn tối đa 3 nhân sự nghỉ cùng 1 ngày làm việc.
     /// </summary>
     public async Task<LeaveDaysCalculationResultDto> CalculateDaysAsync(CalculateLeaveDaysDto dto, ClaimsPrincipal? currentUser = null)
     {
@@ -39,49 +44,6 @@ public class LeaveRequestService : ILeaveRequestService
             throw new BadRequestException("Nghỉ nửa ngày (Sáng hoặc Chiều) chỉ được áp dụng trong 1 ngày duy nhất.");
         }
 
-        var holidays = await _uow.Holidays.GetHolidaysInRangeAsync(dto.StartDate, dto.EndDate);
-        var holidayNames = new List<string>();
-
-        decimal totalWorkingDays = 0;
-        int weekendDays = 0;
-        int holidayDays = 0;
-
-        for (var date = dto.StartDate.Date; date <= dto.EndDate.Date; date = date.AddDays(1))
-        {
-            // Kiểm tra Thứ 7, Chủ Nhật
-            if (date.DayOfWeek == DayOfWeek.Saturday || date.DayOfWeek == DayOfWeek.Sunday)
-            {
-                weekendDays++;
-                continue;
-            }
-
-            // Kiểm tra Ngày lễ
-            var holiday = holidays.FirstOrDefault(h =>
-                (h.Year.HasValue && h.Date.Date == date) ||
-                (!h.Year.HasValue && h.Date.Day == date.Day && h.Date.Month == date.Month));
-
-            if (holiday != null)
-            {
-                holidayDays++;
-                if (!holidayNames.Contains(holiday.Name))
-                {
-                    holidayNames.Add($"{holiday.Name} ({date:dd/MM/yyyy})");
-                }
-                continue;
-            }
-
-            // Ngày làm việc hợp lệ
-            totalWorkingDays += isHalfDay ? 0.5m : 1.0m;
-        }
-
-        decimal? availableDays = null;
-        decimal? remainingAfterRequest = null;
-        string? maxAllowedEndDate = null;
-        bool isLimitedType = false;
-        bool isOutOfBalance = false;
-        bool isExceedingBalance = false;
-        string message = string.Empty;
-
         int targetUserId = 0;
         if (currentUser != null && currentUser.Identity?.IsAuthenticated == true)
         {
@@ -96,6 +58,174 @@ public class LeaveRequestService : ILeaveRequestService
         {
             targetUserId = dto.UserId.Value;
         }
+
+        // 1. Lấy danh sách ngày làm việc thực tế (workingDates)
+        var holidays = await _uow.Holidays.GetHolidaysInRangeAsync(dto.StartDate.Date, dto.EndDate.Date);
+        var holidayNames = new List<string>();
+        var workingDates = new List<DateTime>();
+        int weekendDays = 0;
+        int holidayDays = 0;
+
+        for (var date = dto.StartDate.Date; date <= dto.EndDate.Date; date = date.AddDays(1))
+        {
+            if (date.DayOfWeek == DayOfWeek.Saturday || date.DayOfWeek == DayOfWeek.Sunday)
+            {
+                weekendDays++;
+                continue;
+            }
+
+            var holiday = holidays.FirstOrDefault(h =>
+                (h.Year.HasValue && h.Date.Date == date) ||
+                (!h.Year.HasValue && h.Date.Day == date.Day && h.Date.Month == date.Month));
+
+            if (holiday != null)
+            {
+                holidayDays++;
+                if (!holidayNames.Contains(holiday.Name))
+                {
+                    holidayNames.Add($"{holiday.Name} ({date:dd/MM/yyyy})");
+                }
+                continue;
+            }
+
+            workingDates.Add(date);
+        }
+
+        decimal totalWorkingDays = isHalfDay ? (workingDates.Count > 0 ? 0.5m : 0m) : (decimal)workingDates.Count;
+
+        // 2. Chống trùng lịch chính nhân viên này (Overlap)
+        bool isOverlapping = false;
+        string? overlapErrorMessage = null;
+        if (targetUserId > 0)
+        {
+            var ownOverlapping = await _uow.Context.LeaveRequests
+                .AsNoTracking()
+                .Where(r => r.UserId == targetUserId &&
+                            (r.Status == "Approved" || r.Status == "Pending") &&
+                            r.StartDate.Date <= dto.EndDate.Date &&
+                            r.EndDate.Date >= dto.StartDate.Date)
+                .ToListAsync();
+
+            if (ownOverlapping.Count > 0)
+            {
+                isOverlapping = true;
+                var first = ownOverlapping[0];
+                overlapErrorMessage = $"Bạn đã có đơn nghỉ phép (Mã LR-{first.CreatedAt.Year:D4}-{first.Id:D3}, trạng thái {first.Status}) giao với khoảng thời gian {dto.StartDate:dd/MM/yyyy} - {dto.EndDate:dd/MM/yyyy}.";
+            }
+        }
+
+        // 3. Quy tắc 1: Giới hạn trần 12 ngày/năm (theo từng năm dương lịch)
+        int primaryYear = dto.StartDate.Year;
+        decimal annualUsedAndPending = 0m;
+        decimal annualRemainingDays = MaxLeaveDaysPerYear;
+        bool isAnnualLimitExceeded = false;
+        string? annualLimitErrorMessage = null;
+
+        if (targetUserId > 0)
+        {
+            var yearsToCheck = workingDates.Count > 0
+                ? workingDates.Select(d => d.Year).Distinct().ToList()
+                : new List<int> { primaryYear };
+
+            foreach (var y in yearsToCheck)
+            {
+                var userRequestsInYear = await _uow.Context.LeaveRequests
+                    .AsNoTracking()
+                    .Where(r => r.UserId == targetUserId &&
+                                (r.Status == "Approved" || r.Status == "Pending") &&
+                                (r.StartDate.Year == y || r.EndDate.Year == y))
+                    .ToListAsync();
+
+                decimal usedAndPendingInYear = 0m;
+                foreach (var req in userRequestsInYear)
+                {
+                    if (req.StartDate.Year == y && req.EndDate.Year == y)
+                    {
+                        usedAndPendingInYear += req.TotalDays;
+                    }
+                    else
+                    {
+                        var rStart = req.StartDate.Year == y ? req.StartDate.Date : new DateTime(y, 1, 1);
+                        var rEnd = req.EndDate.Year == y ? req.EndDate.Date : new DateTime(y, 12, 31);
+                        var rIsHalf = req.Session.Equals("Morning", StringComparison.OrdinalIgnoreCase) ||
+                                      req.Session.Equals("Afternoon", StringComparison.OrdinalIgnoreCase);
+
+                        for (var dt = rStart; dt <= rEnd; dt = dt.AddDays(1))
+                        {
+                            if (dt.DayOfWeek == DayOfWeek.Saturday || dt.DayOfWeek == DayOfWeek.Sunday) continue;
+                            bool isHoliday = holidays.Any(h =>
+                                (h.Year.HasValue && h.Date.Date == dt) ||
+                                (!h.Year.HasValue && h.Date.Day == dt.Day && h.Date.Month == dt.Month));
+                            if (!isHoliday)
+                            {
+                                usedAndPendingInYear += rIsHalf ? 0.5m : 1.0m;
+                            }
+                        }
+                    }
+                }
+
+                decimal remInYear = Math.Max(0m, MaxLeaveDaysPerYear - usedAndPendingInYear);
+                decimal reqInYear = isHalfDay
+                    ? (workingDates.Any(d => d.Year == y) ? 0.5m : 0m)
+                    : (decimal)workingDates.Count(d => d.Year == y);
+
+                if (y == primaryYear)
+                {
+                    annualUsedAndPending = usedAndPendingInYear;
+                    annualRemainingDays = remInYear;
+                }
+
+                if (reqInYear > remInYear)
+                {
+                    isAnnualLimitExceeded = true;
+                    annualLimitErrorMessage = $"Vượt giới hạn tối đa {MaxLeaveDaysPerYear:0.#} ngày nghỉ/năm. Bạn đã dùng/chờ duyệt {usedAndPendingInYear:0.#} ngày (còn lại {remInYear:0.#} ngày trong năm {y}), không thể đăng ký {reqInYear:0.#} ngày.";
+                }
+            }
+        }
+
+        // 4. Quy tắc 2: Giới hạn tối đa 3 nhân sự nghỉ cùng 1 ngày làm việc
+        var fullDates = new List<string>();
+        bool isDailyQuotaExceeded = false;
+        string? dailyQuotaErrorMessage = null;
+
+        if (workingDates.Count > 0)
+        {
+            var otherRequests = await _uow.Context.LeaveRequests
+                .AsNoTracking()
+                .Where(r => r.UserId != targetUserId &&
+                            (r.Status == "Approved" || r.Status == "Pending") &&
+                            r.StartDate.Date <= dto.EndDate.Date &&
+                            r.EndDate.Date >= dto.StartDate.Date)
+                .ToListAsync();
+
+            foreach (var d in workingDates)
+            {
+                var usersOnDate = otherRequests
+                    .Where(r => r.StartDate.Date <= d.Date && r.EndDate.Date >= d.Date)
+                    .Select(r => r.UserId)
+                    .Distinct()
+                    .Count();
+
+                if (usersOnDate >= MaxConcurrentLeavesPerDay)
+                {
+                    fullDates.Add($"{d:dd/MM/yyyy} ({usersOnDate}/{MaxConcurrentLeavesPerDay} người)");
+                }
+            }
+
+            if (fullDates.Count > 0)
+            {
+                isDailyQuotaExceeded = true;
+                dailyQuotaErrorMessage = $"Không thể gửi đơn vì đã đủ số lượng tối đa {MaxConcurrentLeavesPerDay} người nghỉ trong cùng 1 ngày tại các ngày: {string.Join(", ", fullDates)}.";
+            }
+        }
+
+        // 5. Kiểm tra hạn mức riêng của từng Loại phép (LeaveBalance)
+        decimal? availableDays = null;
+        decimal? remainingAfterRequest = null;
+        string? maxAllowedEndDate = null;
+        bool isLimitedType = false;
+        bool isOutOfBalance = false;
+        bool isExceedingBalance = false;
 
         if (dto.LeaveTypeId.HasValue && dto.LeaveTypeId.Value > 0)
         {
@@ -128,71 +258,94 @@ public class LeaveRequestService : ILeaveRequestService
                     isOutOfBalance = availableDays.Value <= 0;
                     isExceedingBalance = totalWorkingDays > availableDays.Value;
                     remainingAfterRequest = availableDays.Value - totalWorkingDays;
+                }
+            }
+        }
 
-                    // Tính maxAllowedEndDate
-                    if (availableDays.Value > 0)
+        // Tính maxAllowedEndDate: dựa trên giới hạn nghiêm ngặt nhất giữa trần năm 12 ngày và hạn mức loại phép
+        decimal effectiveCap = isLimitedType && availableDays.HasValue
+            ? Math.Min(availableDays.Value, annualRemainingDays)
+            : annualRemainingDays;
+
+        if (effectiveCap > 0 && workingDates.Count > 0)
+        {
+            int targetDays = (int)Math.Floor(effectiveCap);
+            if (targetDays < 1 && effectiveCap >= 0.5m)
+            {
+                targetDays = 1;
+            }
+
+            if (targetDays >= 1)
+            {
+                var curDate = dto.StartDate.Date;
+                int accumulatedWorkingDays = 0;
+                var upcomingHolidays = await _uow.Holidays.GetHolidaysInRangeAsync(dto.StartDate.Date, dto.StartDate.Date.AddYears(1));
+
+                while (true)
+                {
+                    bool isWeekend = curDate.DayOfWeek == DayOfWeek.Saturday || curDate.DayOfWeek == DayOfWeek.Sunday;
+                    bool isHoliday = upcomingHolidays.Any(h =>
+                        (h.Year.HasValue && h.Date.Date == curDate) ||
+                        (!h.Year.HasValue && h.Date.Day == curDate.Day && h.Date.Month == curDate.Month));
+
+                    if (!isWeekend && !isHoliday)
                     {
-                        int targetDays = (int)Math.Floor(availableDays.Value);
-                        if (targetDays < 1 && availableDays.Value >= 0.5m)
+                        accumulatedWorkingDays++;
+                        if (accumulatedWorkingDays >= targetDays)
                         {
-                            targetDays = 1;
+                            maxAllowedEndDate = curDate.ToString("yyyy-MM-dd");
+                            break;
                         }
-
-                        if (targetDays >= 1)
-                        {
-                            var curDate = dto.StartDate.Date;
-                            int accumulatedWorkingDays = 0;
-                            var upcomingHolidays = await _uow.Holidays.GetHolidaysInRangeAsync(dto.StartDate.Date, dto.StartDate.Date.AddYears(1));
-
-                            while (true)
-                            {
-                                bool isWeekend = curDate.DayOfWeek == DayOfWeek.Saturday || curDate.DayOfWeek == DayOfWeek.Sunday;
-                                bool isHoliday = upcomingHolidays.Any(h =>
-                                    (h.Year.HasValue && h.Date.Date == curDate) ||
-                                    (!h.Year.HasValue && h.Date.Day == curDate.Day && h.Date.Month == curDate.Month));
-
-                                if (!isWeekend && !isHoliday)
-                                {
-                                    accumulatedWorkingDays++;
-                                    if (accumulatedWorkingDays >= targetDays)
-                                    {
-                                        maxAllowedEndDate = curDate.ToString("yyyy-MM-dd");
-                                        break;
-                                    }
-                                }
-                                curDate = curDate.AddDays(1);
-                                if (curDate > dto.StartDate.Date.AddYears(1))
-                                {
-                                    maxAllowedEndDate = curDate.ToString("yyyy-MM-dd");
-                                    break;
-                                }
-                            }
-                        }
+                    }
+                    curDate = curDate.AddDays(1);
+                    if (curDate > dto.StartDate.Date.AddYears(1))
+                    {
+                        maxAllowedEndDate = curDate.ToString("yyyy-MM-dd");
+                        break;
                     }
                 }
             }
         }
 
+        // 6. Tổng hợp canSubmit và errorMessage
+        bool canSubmit = totalWorkingDays > 0 &&
+                         !isOverlapping &&
+                         !isAnnualLimitExceeded &&
+                         !isOutOfBalance &&
+                         !isExceedingBalance &&
+                         !isDailyQuotaExceeded;
+
+        string? errorMessage = null;
         if (totalWorkingDays <= 0)
         {
-            message = "Khoảng thời gian đã chọn không có ngày làm việc nào (rơi vào Thứ 7, Chủ Nhật hoặc Ngày lễ).";
+            errorMessage = "Khoảng thời gian đã chọn không có ngày làm việc nào (rơi vào Thứ 7, Chủ Nhật hoặc Ngày lễ).";
+        }
+        else if (isOverlapping)
+        {
+            errorMessage = overlapErrorMessage;
+        }
+        else if (isAnnualLimitExceeded)
+        {
+            errorMessage = annualLimitErrorMessage;
+        }
+        else if (isDailyQuotaExceeded)
+        {
+            errorMessage = dailyQuotaErrorMessage;
         }
         else if (isLimitedType && isOutOfBalance)
         {
-            message = "Bạn đã hết ngày nghỉ cho loại phép này (còn lại 0 ngày). Không thể gửi đơn.";
+            errorMessage = "Bạn đã hết ngày nghỉ cho loại phép này (còn lại 0 ngày). Không thể gửi đơn.";
         }
         else if (isLimitedType && isExceedingBalance)
         {
-            message = $"Số ngày xin nghỉ ({totalWorkingDays:0.#} ngày) vượt quá số ngày phép còn lại ({availableDays:0.#} ngày). Vui lòng chọn ngày kết thúc tối đa là {maxAllowedEndDate ?? "hợp lệ"}.";
+            errorMessage = $"Số ngày xin nghỉ ({totalWorkingDays:0.#} ngày) vượt quá số ngày phép còn lại ({availableDays:0.#} ngày). Vui lòng chọn ngày kết thúc tối đa là {maxAllowedEndDate ?? "hợp lệ"}.";
         }
-        else if (isLimitedType)
-        {
-            message = $"Hợp lệ: Đăng ký {totalWorkingDays:0.#} ngày làm việc. Quỹ phép còn lại sau khi gửi: {remainingAfterRequest:0.#} ngày.";
-        }
-        else
-        {
-            message = $"Hợp lệ: Đăng ký {totalWorkingDays:0.#} ngày làm việc (Loại phép không giới hạn số ngày).";
-        }
+
+        string message = canSubmit
+            ? (isLimitedType
+                ? $"Hợp lệ: Đăng ký {totalWorkingDays:0.#} ngày làm việc. Quỹ phép còn lại: {remainingAfterRequest:0.#} ngày (Hạn mức năm còn {annualRemainingDays - totalWorkingDays:0.#} / {MaxLeaveDaysPerYear} ngày)."
+                : $"Hợp lệ: Đăng ký {totalWorkingDays:0.#} ngày làm việc. Hạn mức năm còn: {annualRemainingDays - totalWorkingDays:0.#} / {MaxLeaveDaysPerYear} ngày.")
+            : (errorMessage ?? "Đơn xin nghỉ không hợp lệ.");
 
         return new LeaveDaysCalculationResultDto
         {
@@ -200,10 +353,18 @@ public class LeaveRequestService : ILeaveRequestService
             RequestedDays = totalWorkingDays,
             AvailableDays = availableDays,
             RemainingAfterRequest = remainingAfterRequest,
+            AnnualUsedAndPending = annualUsedAndPending,
+            AnnualRemainingDays = annualRemainingDays,
             MaxAllowedEndDate = maxAllowedEndDate,
             IsLimitedType = isLimitedType,
             IsOutOfBalance = isOutOfBalance,
             IsExceedingBalance = isExceedingBalance,
+            IsAnnualLimitExceeded = isAnnualLimitExceeded,
+            IsDailyQuotaExceeded = isDailyQuotaExceeded,
+            FullDates = fullDates,
+            IsOverlapping = isOverlapping,
+            CanSubmit = canSubmit,
+            ErrorMessage = errorMessage,
             Message = message,
             WeekendDaysCount = weekendDays,
             HolidayDaysCount = holidayDays,
@@ -286,42 +447,33 @@ public class LeaveRequestService : ILeaveRequestService
             throw new NotFoundException($"Nhân viên có Id = {dto.UserId} không tồn tại.");
         }
 
-        // Tính ngày làm việc thực tế
-        var calcResult = await CalculateDaysAsync(new CalculateLeaveDaysDto
-        {
-            LeaveTypeId = dto.LeaveTypeId,
-            UserId = dto.UserId,
-            StartDate = dto.StartDate,
-            EndDate = dto.EndDate,
-            Session = dto.Session
-        }, currentUser);
-
-        if (calcResult.TotalWorkingDays <= 0)
-        {
-            throw new BadRequestException("Khoảng thời gian nghỉ đã chọn không có ngày làm việc nào (rơi vào Thứ 7, Chủ Nhật hoặc Ngày lễ).");
-        }
-
-        // Kiểm tra chống trùng lịch (Overlap)
-        var overlapping = await _uow.LeaveRequests.GetOverlappingAsync(dto.UserId, dto.StartDate, dto.EndDate);
-        if (overlapping.Any())
-        {
-            var first = overlapping.First();
-            throw new ConflictException($"Bạn đã có đơn nghỉ phép (Mã LR-{first.CreatedAt.Year:D4}-{first.Id:D3}, trạng thái {first.Status}) giao với khoảng thời gian {dto.StartDate:dd/MM/yyyy} - {dto.EndDate:dd/MM/yyyy}.");
-        }
-
-        var year = dto.StartDate.Year;
-
-        // Dùng Transaction để bảo đảm toàn vẹn quỹ phép
+        // Dùng Transaction để bảo đảm toàn vẹn quỹ phép và chống race condition khi 2 người cùng nộp đơn
         await _uow.BeginTransactionAsync();
         try
         {
+            // Bắt buộc chạy lại toàn bộ hàm kiểm tra bên trong Database Transaction trước khi lưu đơn
+            var calcResult = await CalculateDaysAsync(new CalculateLeaveDaysDto
+            {
+                LeaveTypeId = dto.LeaveTypeId,
+                UserId = dto.UserId,
+                StartDate = dto.StartDate,
+                EndDate = dto.EndDate,
+                Session = dto.Session
+            }, currentUser);
+
+            if (!calcResult.CanSubmit)
+            {
+                throw new BadRequestException(calcResult.ErrorMessage ?? calcResult.Message);
+            }
+
+            var year = dto.StartDate.Year;
             var leaveType = await _uow.Context.LeaveTypes.FindAsync(dto.LeaveTypeId);
             if (leaveType is null)
             {
                 throw new NotFoundException($"Không tìm thấy loại nghỉ phép có Id = {dto.LeaveTypeId}.");
             }
 
-            // Với loại phép có giới hạn ngày (DefaultDaysPerYear > 0), bắt buộc kiểm tra và cập nhật LeaveBalance
+            // Với loại phép có giới hạn ngày (DefaultDaysPerYear > 0), bắt buộc cập nhật LeaveBalance
             if (leaveType.DefaultDaysPerYear > 0)
             {
                 var balance = await _uow.LeaveBalances.GetByUserAndTypeAndYearAsync(dto.UserId, dto.LeaveTypeId, year);
@@ -341,18 +493,6 @@ public class LeaveRequestService : ILeaveRequestService
                     };
                     await _uow.LeaveBalances.AddAsync(balance);
                     await _uow.SaveChangesAsync();
-                }
-
-                // Kiểm tra số dư phép khả dụng: Total - Used - Pending >= RequestedDays
-                var availableDays = balance.TotalDays - balance.UsedDays - balance.PendingDays;
-                if (availableDays <= 0)
-                {
-                    throw new BadRequestException("Bạn đã hết ngày nghỉ cho loại phép này (còn lại 0 ngày). Không thể gửi đơn.");
-                }
-
-                if (calcResult.TotalWorkingDays > availableDays)
-                {
-                    throw new BadRequestException($"Số ngày xin nghỉ ({calcResult.TotalWorkingDays:0.#} ngày) vượt quá số ngày phép còn lại ({availableDays:0.#} ngày).");
                 }
 
                 // Cộng dồn vào PendingDays
