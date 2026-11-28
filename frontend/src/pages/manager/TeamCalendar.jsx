@@ -166,7 +166,7 @@ export const TeamCalendar = () => {
                     <div
                       key={leave.id}
                       className="px-2 py-1 bg-amber-50 border border-amber-200/60 rounded-lg text-[11px] font-medium text-amber-900 truncate"
-                      title={`${leave.employeeName} (${leave.leaveTypeName}) - ${leave.session}`}
+                      title={`${leave.employeeName}: ${leave.reason || 'Nghỉ phép'} - ${leave.session}`}
                     >
                       <span className="font-bold">{leave.employeeName}</span> ({leave.session === 'FullDay' ? 'Cả ngày' : leave.session === 'Morning' ? 'Sáng' : 'Chiều'})
                     </div>

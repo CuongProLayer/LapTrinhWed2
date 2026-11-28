@@ -175,17 +175,11 @@ public class LeaveRequestsController : ControllerBase
         var currentYear = DateTime.Now.Year;
         var balances = await _uow.LeaveBalances.GetByUserIdAndYearAsync(user.Id, currentYear);
 
-        var annualBalance = balances.FirstOrDefault(b => b.LeaveTypeId == 1);
-        var sickBalance = balances.FirstOrDefault(b => b.LeaveTypeId == 2);
-        var unpaidBalance = balances.FirstOrDefault(b => b.LeaveTypeId == 3 || b.LeaveTypeId == 5);
-
-        decimal annualTotal = annualBalance?.TotalDays ?? user.LeaveDays;
-        decimal annualUsed = annualBalance?.UsedDays ?? 0;
-        decimal annualPending = annualBalance?.PendingDays ?? 0;
-        decimal annualRemaining = annualTotal - annualUsed - annualPending;
-
-        decimal sickUsed = sickBalance?.UsedDays ?? 0;
-        decimal unpaidUsed = unpaidBalance?.UsedDays ?? 0;
+        var balance = balances.FirstOrDefault();
+        decimal totalDays = balance?.TotalDays ?? 12m;
+        decimal usedDays = balance?.UsedDays ?? 0m;
+        decimal pendingDays = balance?.PendingDays ?? 0m;
+        decimal remainingDays = Math.Max(0m, totalDays - usedDays - pendingDays);
 
         string managerName = user.DepartmentNav?.Manager?.FullName ?? "Ban Quản lý";
 
@@ -202,12 +196,16 @@ public class LeaveRequestsController : ControllerBase
             stats = new
             {
                 year = currentYear,
-                annualRemaining = annualRemaining,
-                annualTotal = annualTotal,
-                annualUsed = annualUsed,
-                annualPending = annualPending,
-                sickUsed = sickUsed,
-                unpaidUsed = unpaidUsed
+                annualRemaining = remainingDays,
+                annualTotal = totalDays,
+                annualUsed = usedDays,
+                annualPending = pendingDays,
+                remainingDays = remainingDays,
+                totalDays = totalDays,
+                usedDays = usedDays,
+                pendingDays = pendingDays,
+                sickUsed = 0,
+                unpaidUsed = 0
             }
         }));
     }

@@ -63,107 +63,82 @@ export const EmployeeDashboard = () => {
         </Link>
       </div>
 
-      {/* Quỹ phép cards */}
+      {/* Quỹ phép duy nhất 12 ngày/năm */}
       <div>
-        <h2 className="text-lg font-bold text-slate-800 mb-4 tracking-tight">
-          Tổng quan quỹ phép năm {currentYear}
-        </h2>
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-lg font-bold text-slate-800 tracking-tight">
+            Quỹ ngày nghỉ năm {currentYear} (Hạn mức 12 ngày/năm)
+          </h2>
+          <span className="text-xs font-semibold px-3 py-1 bg-blue-50 text-blue-700 rounded-full border border-blue-100">
+            Quỹ chung duy nhất
+          </span>
+        </div>
 
         {loading ? (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            <Skeleton className="h-44 rounded-3xl" />
-            <Skeleton className="h-44 rounded-3xl" />
-            <Skeleton className="h-44 rounded-3xl" />
-          </div>
+          <Skeleton className="h-44 rounded-3xl" />
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            {/* Phép năm */}
-            <div className="bg-white rounded-3xl p-6 border border-slate-100 shadow-xs hover:shadow-md transition-all">
-              <div className="flex items-center justify-between mb-4">
-                <span className="p-3 bg-blue-50 text-blue-600 rounded-2xl font-bold text-sm">
-                  Phép năm
-                </span>
-                <span className="text-xs font-semibold px-2.5 py-1 bg-emerald-50 text-emerald-700 rounded-full border border-emerald-100">
-                  Hưởng lương
-                </span>
-              </div>
-              <div className="flex items-baseline justify-between mb-4">
+          <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-100 shadow-xs hover:shadow-md transition-all space-y-6">
+            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
+              {/* Highlight Số ngày còn lại */}
+              <div className="flex items-center gap-5">
+                <div className="w-16 h-16 rounded-3xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white flex flex-col items-center justify-center font-black shadow-lg shadow-blue-500/20 shrink-0">
+                  <span className="text-2xl leading-none">{stats.annualRemaining ?? 12}</span>
+                  <span className="text-[10px] uppercase tracking-wider font-semibold opacity-90 mt-0.5">Ngày</span>
+                </div>
                 <div>
-                  <p className="text-3xl font-black text-slate-800">
-                    {stats.annualRemaining ?? 12}
+                  <p className="text-xs font-bold uppercase tracking-wider text-slate-400">Số ngày nghỉ còn lại</p>
+                  <p className="text-xl sm:text-2xl font-black text-slate-800 tracking-tight mt-0.5">
+                    {stats.annualRemaining ?? 12} <span className="text-sm font-semibold text-slate-400">/ 12 ngày làm việc</span>
                   </p>
-                  <p className="text-xs font-semibold text-slate-400 mt-0.5">Số ngày còn lại</p>
-                </div>
-                <div className="text-right text-xs space-y-1">
-                  <div className="text-slate-500">Tổng cấp: <strong className="text-slate-700">{stats.annualTotal ?? 12}</strong></div>
-                  <div className="text-slate-500">Đã dùng: <strong className="text-blue-600">{stats.annualUsed ?? 0}</strong></div>
-                  <div className="text-slate-500">Chờ duyệt: <strong className="text-amber-600">{stats.annualPending ?? 0}</strong></div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Áp dụng chung cho toàn bộ các lý do xin nghỉ trong năm
+                  </p>
                 </div>
               </div>
-              <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
-                <div
-                  className="bg-blue-600 h-2 rounded-full"
-                  style={{
-                    width: `${Math.min(100, (((stats.annualUsed || 0) + (stats.annualPending || 0)) / (stats.annualTotal || 12)) * 100)}%`,
-                  }}
-                />
+
+              {/* 3 chỉ số chi tiết */}
+              <div className="grid grid-cols-3 gap-3 sm:gap-6 bg-slate-50/80 p-4 rounded-2xl border border-slate-100/80">
+                <div className="text-center sm:text-left">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">Tổng cấp</span>
+                  <span className="text-lg sm:text-xl font-black text-slate-800 mt-0.5 block">{stats.annualTotal ?? 12} ngày</span>
+                </div>
+                <div className="text-center sm:text-left border-x border-slate-200/60 px-3 sm:px-6">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">Đã dùng</span>
+                  <span className="text-lg sm:text-xl font-black text-blue-600 mt-0.5 block">{stats.annualUsed ?? 0} ngày</span>
+                </div>
+                <div className="text-center sm:text-left">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">Chờ duyệt</span>
+                  <span className="text-lg sm:text-xl font-black text-amber-600 mt-0.5 block">{stats.annualPending ?? 0} ngày</span>
+                </div>
               </div>
             </div>
 
-            {/* Nghỉ ốm */}
-            <div className="bg-white rounded-3xl p-6 border border-slate-100 shadow-xs hover:shadow-md transition-all">
-              <div className="flex items-center justify-between mb-4">
-                <span className="p-3 bg-emerald-50 text-emerald-600 rounded-2xl font-bold text-sm">
-                  Nghỉ ốm đau
-                </span>
-                <span className="text-xs font-semibold px-2.5 py-1 bg-slate-100 text-slate-600 rounded-full">
-                  BHXH / Y tế
+            {/* Thanh tiến độ trực quan */}
+            <div className="space-y-2 pt-2 border-t border-slate-100">
+              <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+                <span>Tiến độ sử dụng quỹ phép</span>
+                <span>
+                  {Math.round((((stats.annualUsed || 0) + (stats.annualPending || 0)) / 12) * 100)}% ({((stats.annualUsed || 0) + (stats.annualPending || 0))} / 12 ngày)
                 </span>
               </div>
-              <div className="flex items-baseline justify-between mb-4">
-                <div>
-                  <p className="text-3xl font-black text-slate-800">
-                    {Math.max(0, 10 - (stats.sickUsed || 0))}
-                  </p>
-                  <p className="text-xs font-semibold text-slate-400 mt-0.5">Khả dụng (Chuẩn 10 ngày)</p>
-                </div>
-                <div className="text-right text-xs space-y-1">
-                  <div className="text-slate-500">Đã nghỉ: <strong className="text-emerald-600">{stats.sickUsed ?? 0}</strong> ngày</div>
-                  <div className="text-slate-400">Yêu cầu giấy khám</div>
-                </div>
-              </div>
-              <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+              <div className="w-full bg-slate-100 rounded-full h-3 overflow-hidden flex">
+                {/* Đã dùng (xanh) */}
                 <div
-                  className="bg-emerald-500 h-2 rounded-full"
-                  style={{ width: `${Math.min(100, ((stats.sickUsed || 0) / 10) * 100)}%` }}
+                  className="bg-blue-600 h-3 transition-all"
+                  style={{ width: `${Math.min(100, ((stats.annualUsed || 0) / 12) * 100)}%` }}
+                  title={`Đã duyệt: ${stats.annualUsed || 0} ngày`}
+                />
+                {/* Chờ duyệt (vàng) */}
+                <div
+                  className="bg-amber-400 h-3 transition-all"
+                  style={{ width: `${Math.min(100 - (((stats.annualUsed || 0) / 12) * 100), ((stats.annualPending || 0) / 12) * 100)}%` }}
+                  title={`Chờ duyệt: ${stats.annualPending || 0} ngày`}
                 />
               </div>
-            </div>
-
-            {/* Nghỉ không lương */}
-            <div className="bg-white rounded-3xl p-6 border border-slate-100 shadow-xs hover:shadow-md transition-all">
-              <div className="flex items-center justify-between mb-4">
-                <span className="p-3 bg-purple-50 text-purple-600 rounded-2xl font-bold text-sm">
-                  Nghỉ không lương
-                </span>
-                <span className="text-xs font-semibold px-2.5 py-1 bg-purple-50 text-purple-700 rounded-full border border-purple-100">
-                  Việc riêng
-                </span>
-              </div>
-              <div className="flex items-baseline justify-between mb-4">
-                <div>
-                  <p className="text-3xl font-black text-slate-800">
-                    {stats.unpaidUsed ?? 0}
-                  </p>
-                  <p className="text-xs font-semibold text-slate-400 mt-0.5">Tổng ngày đã nghỉ</p>
-                </div>
-                <div className="text-right text-xs space-y-1">
-                  <div className="text-slate-400">Không trừ quỹ phép năm</div>
-                  <div className="text-slate-500">Cần Trưởng phòng duyệt</div>
-                </div>
-              </div>
-              <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
-                <div className="bg-purple-500 h-2 rounded-full" style={{ width: '100%' }} />
+              <div className="flex items-center gap-4 text-[11px] text-slate-400 pt-1">
+                <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-blue-600 inline-block" /> Đã duyệt nghỉ</span>
+                <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block" /> Đang chờ duyệt</span>
+                <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-slate-200 inline-block" /> Còn lại</span>
               </div>
             </div>
           </div>

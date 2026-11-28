@@ -123,7 +123,7 @@ public class ReportService : IReportService
         var headers = new[]
         {
             "STT", "Mã Đơn", "Mã NV", "Họ Và Tên", "Phòng Ban",
-            "Loại Phép", "Ngày Bắt Đầu", "Ngày Kết Thúc", "Ca Nghỉ",
+            "Quỹ Nghỉ", "Ngày Bắt Đầu", "Ngày Kết Thúc", "Ca Nghỉ",
             "Số Ngày", "Lý Do", "Trạng Thái", "Người Duyệt", "Ngày Tạo"
         };
 
@@ -149,7 +149,7 @@ public class ReportService : IReportService
             worksheet.Cell(row, 3).Value = $"NV{657912330 + item.UserId}";
             worksheet.Cell(row, 4).Value = item.User?.FullName ?? "N/A";
             worksheet.Cell(row, 5).Value = dept;
-            worksheet.Cell(row, 6).Value = item.LeaveType?.Name ?? "Phép năm";
+            worksheet.Cell(row, 6).Value = "Quỹ chung (12 ngày)";
             worksheet.Cell(row, 7).Value = item.StartDate.ToString("dd/MM/yyyy");
             worksheet.Cell(row, 8).Value = item.EndDate.ToString("dd/MM/yyyy");
             worksheet.Cell(row, 9).Value = item.Session ?? "FullDay";

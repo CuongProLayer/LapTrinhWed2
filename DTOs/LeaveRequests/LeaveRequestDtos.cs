@@ -6,7 +6,7 @@ public class LeaveRequestDto : IValidatableObject
 {
     public int UserId { get; set; } = 0;
 
-    public int LeaveTypeId { get; set; } = 1;
+    public int? LeaveTypeId { get; set; } = 1;
 
     [Required(ErrorMessage = "Ngày bắt đầu không được để trống.")]
     [DataType(DataType.Date)]
@@ -21,8 +21,8 @@ public class LeaveRequestDto : IValidatableObject
     /// </summary>
     public string Session { get; set; } = "FullDay";
 
-    [Required(ErrorMessage = "Lý do nghỉ không được để trống.")]
-    [StringLength(500, MinimumLength = 5, ErrorMessage = "Lý do nghỉ phải từ 5 đến 500 ký tự.")]
+    [Required(ErrorMessage = "Lý do xin nghỉ không được để trống.")]
+    [StringLength(500, MinimumLength = 5, ErrorMessage = "Lý do xin nghỉ phải từ 5 đến 500 ký tự.")]
     public string Reason { get; set; } = string.Empty;
 
     public string? AttachmentUrl { get; set; }
@@ -65,7 +65,7 @@ public class UpdateLeaveRequestStatusDto : LeaveRequestStatusDto
 
 public class CalculateLeaveDaysDto
 {
-    public int? LeaveTypeId { get; set; }
+    public int? LeaveTypeId { get; set; } = 1;
 
     public int? UserId { get; set; }
 

@@ -219,58 +219,17 @@ public class LeaveRequestService : ILeaveRequestService
             }
         }
 
-        // 5. Kiểm tra hạn mức riêng của từng Loại phép (LeaveBalance)
-        decimal? availableDays = null;
-        decimal? remainingAfterRequest = null;
+        // 5. Kiểm tra và áp dụng Quỹ nghỉ phép duy nhất: 12 ngày/năm
+        decimal availableDays = annualRemainingDays;
+        decimal remainingAfterRequest = availableDays - totalWorkingDays;
+        bool isOutOfBalance = availableDays <= 0;
+        bool isExceedingBalance = totalWorkingDays > availableDays;
         string? maxAllowedEndDate = null;
-        bool isLimitedType = false;
-        bool isOutOfBalance = false;
-        bool isExceedingBalance = false;
 
-        if (dto.LeaveTypeId.HasValue && dto.LeaveTypeId.Value > 0)
+        if (availableDays > 0 && workingDates.Count > 0)
         {
-            var leaveType = await _uow.Context.LeaveTypes.FindAsync(dto.LeaveTypeId.Value);
-            if (leaveType != null && leaveType.DefaultDaysPerYear > 0)
-            {
-                isLimitedType = true;
-                int year = dto.StartDate.Year;
-
-                if (targetUserId > 0)
-                {
-                    var balance = await _uow.LeaveBalances.GetByUserAndTypeAndYearAsync(targetUserId, leaveType.Id, year);
-                    if (balance != null)
-                    {
-                        availableDays = Math.Max(0, balance.TotalDays - balance.UsedDays - balance.PendingDays);
-                    }
-                    else
-                    {
-                        var targetUser = await _uow.Users.GetByIdAsync(targetUserId);
-                        availableDays = targetUser?.LeaveDays > 0 ? targetUser.LeaveDays : leaveType.DefaultDaysPerYear;
-                    }
-                }
-                else
-                {
-                    availableDays = leaveType.DefaultDaysPerYear;
-                }
-
-                if (availableDays.HasValue)
-                {
-                    isOutOfBalance = availableDays.Value <= 0;
-                    isExceedingBalance = totalWorkingDays > availableDays.Value;
-                    remainingAfterRequest = availableDays.Value - totalWorkingDays;
-                }
-            }
-        }
-
-        // Tính maxAllowedEndDate: dựa trên giới hạn nghiêm ngặt nhất giữa trần năm 12 ngày và hạn mức loại phép
-        decimal effectiveCap = isLimitedType && availableDays.HasValue
-            ? Math.Min(availableDays.Value, annualRemainingDays)
-            : annualRemainingDays;
-
-        if (effectiveCap > 0 && workingDates.Count > 0)
-        {
-            int targetDays = (int)Math.Floor(effectiveCap);
-            if (targetDays < 1 && effectiveCap >= 0.5m)
+            int targetDays = (int)Math.Floor(availableDays);
+            if (targetDays < 1 && availableDays >= 0.5m)
             {
                 targetDays = 1;
             }
@@ -324,27 +283,19 @@ public class LeaveRequestService : ILeaveRequestService
         {
             errorMessage = overlapErrorMessage;
         }
-        else if (isAnnualLimitExceeded)
+        else if (isAnnualLimitExceeded || isOutOfBalance || isExceedingBalance)
         {
-            errorMessage = annualLimitErrorMessage;
+            errorMessage = isOutOfBalance
+                ? "Bạn đã sử dụng hết 12 ngày nghỉ trong năm nay (Còn lại: 0 ngày). Không thể gửi thêm đơn."
+                : $"Số ngày xin nghỉ ({totalWorkingDays:0.#} ngày) vượt quá số ngày nghỉ còn lại trong năm ({availableDays:0.#} / {MaxLeaveDaysPerYear:0.#} ngày). Vui lòng chọn ngày kết thúc tối đa là {maxAllowedEndDate ?? "hợp lệ"}.";
         }
         else if (isDailyQuotaExceeded)
         {
             errorMessage = dailyQuotaErrorMessage;
         }
-        else if (isLimitedType && isOutOfBalance)
-        {
-            errorMessage = "Bạn đã hết ngày nghỉ cho loại phép này (còn lại 0 ngày). Không thể gửi đơn.";
-        }
-        else if (isLimitedType && isExceedingBalance)
-        {
-            errorMessage = $"Số ngày xin nghỉ ({totalWorkingDays:0.#} ngày) vượt quá số ngày phép còn lại ({availableDays:0.#} ngày). Vui lòng chọn ngày kết thúc tối đa là {maxAllowedEndDate ?? "hợp lệ"}.";
-        }
 
         string message = canSubmit
-            ? (isLimitedType
-                ? $"Hợp lệ: Đăng ký {totalWorkingDays:0.#} ngày làm việc. Quỹ phép còn lại: {remainingAfterRequest:0.#} ngày (Hạn mức năm còn {annualRemainingDays - totalWorkingDays:0.#} / {MaxLeaveDaysPerYear} ngày)."
-                : $"Hợp lệ: Đăng ký {totalWorkingDays:0.#} ngày làm việc. Hạn mức năm còn: {annualRemainingDays - totalWorkingDays:0.#} / {MaxLeaveDaysPerYear} ngày.")
+            ? $"Hợp lệ: Đăng ký {totalWorkingDays:0.#} ngày làm việc. Quỹ nghỉ còn lại sau khi gửi: {remainingAfterRequest:0.#} / {MaxLeaveDaysPerYear:0.#} ngày."
             : (errorMessage ?? "Đơn xin nghỉ không hợp lệ.");
 
         return new LeaveDaysCalculationResultDto
@@ -356,7 +307,7 @@ public class LeaveRequestService : ILeaveRequestService
             AnnualUsedAndPending = annualUsedAndPending,
             AnnualRemainingDays = annualRemainingDays,
             MaxAllowedEndDate = maxAllowedEndDate,
-            IsLimitedType = isLimitedType,
+            IsLimitedType = true,
             IsOutOfBalance = isOutOfBalance,
             IsExceedingBalance = isExceedingBalance,
             IsAnnualLimitExceeded = isAnnualLimitExceeded,
@@ -447,14 +398,25 @@ public class LeaveRequestService : ILeaveRequestService
             throw new NotFoundException($"Nhân viên có Id = {dto.UserId} không tồn tại.");
         }
 
+        // Bắt buộc Lý do xin nghỉ không được để trống và tối thiểu 5 ký tự
+        if (string.IsNullOrWhiteSpace(dto.Reason) || dto.Reason.Trim().Length < 5)
+        {
+            throw new BadRequestException("Lý do xin nghỉ không được để trống và phải có ít nhất 5 ký tự.");
+        }
+
         // Dùng Transaction để bảo đảm toàn vẹn quỹ phép và chống race condition khi 2 người cùng nộp đơn
         await _uow.BeginTransactionAsync();
         try
         {
+            // Tự động gán LeaveTypeId của quỹ chung duy nhất
+            var defaultLeaveType = await _uow.Context.LeaveTypes.OrderBy(lt => lt.Id).FirstOrDefaultAsync();
+            int resolvedTypeId = defaultLeaveType?.Id ?? 1;
+            dto.LeaveTypeId = resolvedTypeId;
+
             // Bắt buộc chạy lại toàn bộ hàm kiểm tra bên trong Database Transaction trước khi lưu đơn
             var calcResult = await CalculateDaysAsync(new CalculateLeaveDaysDto
             {
-                LeaveTypeId = dto.LeaveTypeId,
+                LeaveTypeId = resolvedTypeId,
                 UserId = dto.UserId,
                 StartDate = dto.StartDate,
                 EndDate = dto.EndDate,
@@ -467,44 +429,35 @@ public class LeaveRequestService : ILeaveRequestService
             }
 
             var year = dto.StartDate.Year;
-            var leaveType = await _uow.Context.LeaveTypes.FindAsync(dto.LeaveTypeId);
-            if (leaveType is null)
-            {
-                throw new NotFoundException($"Không tìm thấy loại nghỉ phép có Id = {dto.LeaveTypeId}.");
-            }
 
-            // Với loại phép có giới hạn ngày (DefaultDaysPerYear > 0), bắt buộc cập nhật LeaveBalance
-            if (leaveType.DefaultDaysPerYear > 0)
+            // Cập nhật duy nhất 1 bản ghi LeaveBalance của nhân sự trong năm (Quỹ 12 ngày)
+            var balance = await _uow.LeaveBalances.GetByUserAndTypeAndYearAsync(dto.UserId, resolvedTypeId, year);
+            if (balance is null)
             {
-                var balance = await _uow.LeaveBalances.GetByUserAndTypeAndYearAsync(dto.UserId, dto.LeaveTypeId, year);
-                if (balance is null)
+                balance = new LeaveBalance
                 {
-                    // Khởi tạo LeaveBalance mặc định
-                    balance = new LeaveBalance
-                    {
-                        UserId = dto.UserId,
-                        LeaveTypeId = dto.LeaveTypeId,
-                        Year = year,
-                        TotalDays = leaveType.DefaultDaysPerYear,
-                        UsedDays = 0,
-                        PendingDays = 0,
-                        CarryOverDays = 0,
-                        UpdatedAt = DateTime.Now
-                    };
-                    await _uow.LeaveBalances.AddAsync(balance);
-                    await _uow.SaveChangesAsync();
-                }
-
-                // Cộng dồn vào PendingDays
-                balance.PendingDays += calcResult.TotalWorkingDays;
-                balance.UpdatedAt = DateTime.Now;
-                _uow.LeaveBalances.Update(balance);
+                    UserId = dto.UserId,
+                    LeaveTypeId = resolvedTypeId,
+                    Year = year,
+                    TotalDays = 12m,
+                    UsedDays = 0,
+                    PendingDays = 0,
+                    CarryOverDays = 0,
+                    UpdatedAt = DateTime.Now
+                };
+                await _uow.LeaveBalances.AddAsync(balance);
+                await _uow.SaveChangesAsync();
             }
+
+            balance.TotalDays = 12m;
+            balance.PendingDays += calcResult.TotalWorkingDays;
+            balance.UpdatedAt = DateTime.Now;
+            _uow.LeaveBalances.Update(balance);
 
             var leaveRequest = new LeaveRequest
             {
                 UserId = dto.UserId,
-                LeaveTypeId = dto.LeaveTypeId,
+                LeaveTypeId = resolvedTypeId,
                 StartDate = dto.StartDate.Date,
                 EndDate = dto.EndDate.Date,
                 Session = dto.Session,
@@ -520,7 +473,7 @@ public class LeaveRequestService : ILeaveRequestService
             await _uow.SaveChangesAsync();
             await _uow.CommitAsync();
 
-            // Tìm toàn bộ UserId cần nhận thông báo:
+            var leaveTypeName = defaultLeaveType?.Name ?? "Nghỉ phép năm (Quỹ chung)";
             // Tất cả tài khoản đang hoạt động có Role Admin hoặc HR, cộng thêm ManagerId phòng ban (loại trừ chính người tạo đơn)
             var adminAndHrIds = await _uow.Context.Users
                 .Where(u => u.IsActive && (u.Role == UserRoles.Admin || u.Role == UserRoles.HR) && u.Id != user.Id)
@@ -537,7 +490,7 @@ public class LeaveRequestService : ILeaveRequestService
             await _notificationService.SendToUsersAsync(
                 adminAndHrIds,
                 "Yêu cầu nghỉ phép mới",
-                $"{user.FullName} ({user.Department}) vừa gửi đơn xin {leaveType.Name} ({calcResult.TotalWorkingDays:0.#} ngày: {dto.StartDate:dd/MM/yyyy} - {dto.EndDate:dd/MM/yyyy}).",
+                $"{user.FullName} ({user.Department}) vừa gửi đơn xin {leaveTypeName} ({calcResult.TotalWorkingDays:0.#} ngày: {dto.StartDate:dd/MM/yyyy} - {dto.EndDate:dd/MM/yyyy}). Lý do: {dto.Reason.Trim()}",
                 "NEW_REQUEST",
                 leaveRequest.Id,
                 "/manager/approvals"
@@ -547,7 +500,7 @@ public class LeaveRequestService : ILeaveRequestService
             await _notificationService.SendToUsersAsync(
                 new[] { user.Id },
                 "Đơn nghỉ phép đang chờ duyệt",
-                $"Đơn xin nghỉ {leaveType.Name} từ {dto.StartDate:dd/MM/yyyy} đến {dto.EndDate:dd/MM/yyyy} ({calcResult.TotalWorkingDays:0.#} ngày) đã được gửi thành công.",
+                $"Đơn xin {leaveTypeName} từ {dto.StartDate:dd/MM/yyyy} đến {dto.EndDate:dd/MM/yyyy} ({calcResult.TotalWorkingDays:0.#} ngày) đã được gửi thành công.",
                 "NEW_REQUEST",
                 leaveRequest.Id,
                 "/employee/my-requests"

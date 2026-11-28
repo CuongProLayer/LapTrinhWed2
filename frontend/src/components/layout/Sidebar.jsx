@@ -103,10 +103,6 @@ export const Sidebar = () => {
                 <Building2 className="w-4 h-4" />
                 Quản lý Phòng ban
               </NavLink>
-              <NavLink to="/admin/leave-types" className={navClass}>
-                <FileSpreadsheet className="w-4 h-4" />
-                Quản lý Loại phép
-              </NavLink>
               <NavLink to="/admin/holidays" className={navClass}>
                 <CalendarCheck className="w-4 h-4" />
                 Quản lý Ngày lễ

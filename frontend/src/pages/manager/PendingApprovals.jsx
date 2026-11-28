@@ -148,7 +148,7 @@ export const PendingApprovals = () => {
                   <th className="py-3.5 px-4">Nhân viên</th>
                   <th className="py-3.5 px-4">Phòng ban</th>
                   <th className="py-3.5 px-4">Thời gian & Ca</th>
-                  <th className="py-3.5 px-4">Lý do</th>
+                  <th className="py-3.5 px-4 min-w-[220px]">Lý do xin nghỉ</th>
                   <th className="py-3.5 px-4">Trạng thái</th>
                   <th className="py-3.5 px-6 text-right">Phê duyệt</th>
                 </tr>
@@ -175,8 +175,8 @@ export const PendingApprovals = () => {
                         {r.totalDays} ngày ({r.session === 'FullDay' ? 'Cả ngày' : r.session === 'Morning' ? 'Sáng' : 'Chiều'})
                       </span>
                     </td>
-                    <td className="py-4 px-4 max-w-xs">
-                      <p className="text-xs text-slate-600 line-clamp-2">{r.reason}</p>
+                    <td className="py-4 px-4 min-w-[220px] max-w-sm">
+                      <p className="text-xs sm:text-sm font-medium text-slate-800 line-clamp-2" title={r.reason}>{r.reason}</p>
                       {r.attachmentUrl && (
                         <a
                           href={`http://localhost:5136${r.attachmentUrl}`}

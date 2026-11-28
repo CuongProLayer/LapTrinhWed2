@@ -2,19 +2,17 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { leaveApi } from '../../api/leaveApi';
-import { CalendarPlus, Calculator, Upload, CheckCircle2, AlertCircle, FileText, X } from 'lucide-react';
+import { Calculator, Upload, CheckCircle2, AlertCircle, FileText, X, Sparkles } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 export const CreateLeaveRequest = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
 
-  const [leaveTypes, setLeaveTypes] = useState([]);
-  const [leaveBalances, setLeaveBalances] = useState([]);
-  const [loadingInitial, setLoadingInitial] = useState(true);
+  const [summary, setSummary] = useState(null);
+  const [loadingSummary, setLoadingSummary] = useState(true);
 
   const [formData, setFormData] = useState({
-    leaveTypeId: 1,
     startDate: new Date().toISOString().split('T')[0],
     endDate: new Date().toISOString().split('T')[0],
     session: 'FullDay',
@@ -28,45 +26,33 @@ export const CreateLeaveRequest = () => {
   const [uploadingFile, setUploadingFile] = useState(false);
   const [fileName, setFileName] = useState('');
 
-  // Tải danh mục loại phép và số dư phép của nhân viên
+  // Tải tóm tắt quỹ phép 12 ngày/năm trực tiếp từ Database
   useEffect(() => {
-    const fetchData = async () => {
-      setLoadingInitial(true);
+    const fetchSummary = async () => {
+      if (!user?.id) return;
+      setLoadingSummary(true);
       try {
-        const currentYear = new Date().getFullYear();
-        const [typesRes, balancesRes] = await Promise.all([
-          leaveApi.getLeaveTypes(),
-          leaveApi.getLeaveBalances({ userId: user?.id, year: currentYear }),
-        ]);
-
-        const types = Array.isArray(typesRes) ? typesRes : (typesRes?.data || []);
-        const balances = Array.isArray(balancesRes) ? balancesRes : (balancesRes?.data || []);
-
-        setLeaveTypes(types);
-        setLeaveBalances(balances);
-
-        if (types.length > 0) {
-          setFormData((prev) => ({ ...prev, leaveTypeId: types[0].id }));
-        }
+        const res = await leaveApi.getEmployeeSummary(user.id);
+        setSummary(res.data || res);
       } catch (err) {
-        console.error('Lỗi khi tải danh mục phép hoặc quỹ phép:', err);
+        console.error('Lỗi khi tải tóm tắt quỹ phép:', err);
       } finally {
-        setLoadingInitial(false);
+        setLoadingSummary(false);
       }
     };
 
-    fetchData();
+    fetchSummary();
   }, [user?.id]);
 
-  // Tự động tính ngày nghỉ thực tế và kiểm tra hạn mức khi đổi loại phép, ngày hoặc ca nghỉ
+  // Tự động tính ngày nghỉ thực tế và kiểm tra hạn mức khi đổi ngày hoặc ca nghỉ
   useEffect(() => {
-    if (!formData.startDate || !formData.endDate || !formData.leaveTypeId) return;
+    if (!formData.startDate || !formData.endDate) return;
 
     const timer = setTimeout(async () => {
       setCalculating(true);
       try {
         const res = await leaveApi.calculateDays({
-          leaveTypeId: Number(formData.leaveTypeId),
+          leaveTypeId: 1,
           userId: user?.id,
           startDate: formData.startDate,
           endDate: formData.endDate,
@@ -81,7 +67,7 @@ export const CreateLeaveRequest = () => {
     }, 300);
 
     return () => clearTimeout(timer);
-  }, [formData.leaveTypeId, formData.startDate, formData.endDate, formData.session, user?.id]);
+  }, [formData.startDate, formData.endDate, formData.session, user?.id]);
 
   const handleFileUpload = async (e) => {
     const file = e.target.files?.[0];
@@ -106,11 +92,23 @@ export const CreateLeaveRequest = () => {
     }
   };
 
+  const handleQuickReason = (prefix) => {
+    setFormData((prev) => {
+      if (!prev.reason.trim()) {
+        return { ...prev, reason: `${prefix}: ` };
+      }
+      if (prev.reason.includes(prefix)) {
+        return prev;
+      }
+      return { ...prev, reason: `${prefix} - ${prev.reason}` };
+    });
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
 
     if (!formData.reason || formData.reason.trim().length < 5) {
-      toast.error('Lý do nghỉ phải có ít nhất 5 ký tự.');
+      toast.error('Lý do xin nghỉ không được để trống và phải có ít nhất 5 ký tự.');
       return;
     }
 
@@ -125,7 +123,7 @@ export const CreateLeaveRequest = () => {
     try {
       await leaveApi.createRequest({
         userId: user.id,
-        leaveTypeId: Number(formData.leaveTypeId),
+        leaveTypeId: 1, // Quỹ chung mặc định
         startDate: formData.startDate,
         endDate: formData.endDate,
         session: formData.session,
@@ -143,90 +141,80 @@ export const CreateLeaveRequest = () => {
     }
   };
 
+  const stats = summary?.stats || {};
+  const annualTotal = 12;
+  const annualUsed = stats.annualUsed ?? stats.usedDays ?? 0;
+  const annualPending = stats.annualPending ?? stats.pendingDays ?? 0;
+  const annualRemaining = previewCalculation?.annualRemainingDays !== undefined
+    ? previewCalculation.annualRemainingDays
+    : (stats.annualRemaining ?? stats.remainingDays ?? Math.max(0, annualTotal - annualUsed - annualPending));
+
   const isSubmitDisabled =
     submitting ||
     calculating ||
     !formData.reason?.trim() ||
+    formData.reason.trim().length < 5 ||
     !previewCalculation ||
-    !previewCalculation.canSubmit;
+    !previewCalculation.canSubmit ||
+    annualRemaining <= 0;
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-slate-800 tracking-tight">Tạo đơn xin nghỉ phép</h1>
         <p className="text-sm text-slate-500 mt-1">
-          Hệ thống sẽ tự động tính toán số ngày nghỉ làm việc thực tế, kiểm soát giới hạn trần 12 ngày/năm và tối đa 3 người nghỉ/ngày.
+          Hệ thống áp dụng 1 quỹ chung duy nhất (tối đa 12 ngày làm việc/năm), loại trừ Thứ 7/Chủ Nhật/Ngày lễ và tối đa 3 người nghỉ/ngày.
         </p>
       </div>
 
       <form onSubmit={handleSubmit} className="bg-white rounded-3xl border border-slate-100 shadow-xs p-8 space-y-6">
-        {/* Banner Hạn mức trần năm */}
-        <div className="bg-gradient-to-r from-blue-50/90 via-indigo-50/80 to-sky-50 border border-blue-200/80 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shadow-xs">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center font-extrabold text-xs shadow-sm shrink-0">
-              12N
+        {/* Thẻ tóm tắt Quỹ ngày nghỉ năm duy nhất */}
+        <div className="bg-gradient-to-br from-blue-50/90 via-indigo-50/70 to-slate-50 border border-blue-200/80 rounded-3xl p-5 shadow-xs space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-2xl bg-blue-600 text-white flex flex-col items-center justify-center font-extrabold shadow-md shadow-blue-500/20 shrink-0">
+                <span className="text-sm leading-none">12</span>
+                <span className="text-[9px] uppercase tracking-wider font-semibold opacity-80 mt-0.5">Ngày/Năm</span>
+              </div>
+              <div>
+                <span className="text-xs font-bold uppercase tracking-wider text-blue-900 block">
+                  Quỹ ngày nghỉ năm {new Date(formData.startDate || Date.now()).getFullYear()}
+                </span>
+                <span className="text-xs text-slate-500">
+                  Áp dụng chung cho mọi lý do nghỉ (ốm đau, việc gia đình, cá nhân...)
+                </span>
+              </div>
             </div>
-            <div>
-              <p className="text-xs font-bold uppercase tracking-wider text-blue-900">
-                Hạn mức trần năm {new Date(formData.startDate || Date.now()).getFullYear()}
-              </p>
-              <p className="text-sm font-semibold text-slate-700">
-                Đã dùng & chờ duyệt:{' '}
-                <span className="font-bold text-blue-700">
-                  {previewCalculation?.annualUsedAndPending ?? 0}
-                </span>{' '}
-                ngày — Còn lại:{' '}
-                <span className="font-extrabold text-indigo-700 text-base">
-                  {previewCalculation?.annualRemainingDays ?? 12}
-                </span>{' '}
-                / 12 ngày
-              </p>
+            <div className="text-xs text-slate-600 bg-white/90 px-3 py-1.5 rounded-xl border border-blue-100 font-medium self-start sm:self-auto shrink-0 shadow-xs">
+              Giới hạn tối đa <strong className="text-rose-600">3 người</strong> nghỉ/ngày
             </div>
           </div>
-          <div className="text-xs text-slate-600 bg-white/80 px-3 py-1.5 rounded-xl border border-blue-100/60 font-medium shrink-0">
-            Giới hạn tối đa <strong className="text-rose-600">3 người</strong> nghỉ/ngày
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-blue-200/50">
+            <div className="bg-white/80 p-3 rounded-2xl border border-slate-100 shadow-xs text-center">
+              <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">Tổng quỹ</span>
+              <span className="text-xl font-black text-slate-800 mt-0.5 block">{annualTotal} ngày</span>
+            </div>
+            <div className="bg-white/80 p-3 rounded-2xl border border-slate-100 shadow-xs text-center">
+              <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">Đã nghỉ</span>
+              <span className="text-xl font-black text-blue-600 mt-0.5 block">{annualUsed} ngày</span>
+            </div>
+            <div className="bg-white/80 p-3 rounded-2xl border border-slate-100 shadow-xs text-center">
+              <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">Chờ duyệt</span>
+              <span className="text-xl font-black text-amber-600 mt-0.5 block">{annualPending} ngày</span>
+            </div>
+            <div className="bg-white/80 p-3 rounded-2xl border border-blue-100 shadow-xs text-center bg-gradient-to-b from-white to-blue-50/50">
+              <span className="text-[11px] font-bold text-indigo-700 uppercase tracking-wider block">Còn lại</span>
+              <span className="text-xl font-black text-indigo-700 mt-0.5 block">{annualRemaining} ngày</span>
+            </div>
           </div>
-        </div>
-
-        {/* Loại phép */}
-        <div>
-          <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
-            Loại nghỉ phép
-          </label>
-          <select
-            value={formData.leaveTypeId}
-            onChange={(e) => setFormData({ ...formData, leaveTypeId: e.target.value })}
-            className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
-          >
-            {leaveTypes.map((t) => {
-              const bal = leaveBalances.find((b) => b.leaveTypeId === t.id);
-              let label = t.name;
-              if (t.defaultDaysPerYear > 0) {
-                const total = bal ? bal.totalDays : t.defaultDaysPerYear;
-                const remaining = bal ? bal.remainingDays : t.defaultDaysPerYear;
-                if (remaining <= 0) {
-                  label = `${t.name} (Đã hết phép - 0 ngày)`;
-                } else {
-                  label = `${t.name} (Còn lại: ${remaining} / ${total} ngày)`;
-                }
-              } else {
-                label = t.name;
-              }
-
-              return (
-                <option key={t.id} value={t.id}>
-                  {label}
-                </option>
-              );
-            })}
-          </select>
         </div>
 
         {/* Ngày bắt đầu - Ngày kết thúc - Ca nghỉ */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
             <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
-              Từ ngày
+              Từ ngày <span className="text-rose-500">*</span>
             </label>
             <input
               type="date"
@@ -239,7 +227,7 @@ export const CreateLeaveRequest = () => {
 
           <div>
             <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
-              Đến ngày
+              Đến ngày <span className="text-rose-500">*</span>
             </label>
             <input
               type="date"
@@ -254,7 +242,7 @@ export const CreateLeaveRequest = () => {
 
           <div>
             <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
-              Ca nghỉ
+              Ca nghỉ <span className="text-rose-500">*</span>
             </label>
             <select
               value={formData.session}
@@ -273,7 +261,7 @@ export const CreateLeaveRequest = () => {
           <div className="p-4 rounded-2xl bg-blue-50/70 border border-blue-100 flex items-center gap-3">
             <Calculator className="w-5 h-5 text-blue-600 shrink-0 animate-pulse" />
             <div className="flex-1 text-sm text-blue-700 font-medium">
-              Đang kiểm tra và tính toán số ngày nghỉ thực tế...
+              Đang kiểm tra và tính toán số ngày nghỉ thực tế từ Database...
             </div>
           </div>
         ) : previewCalculation ? (
@@ -297,7 +285,7 @@ export const CreateLeaveRequest = () => {
               <AlertCircle className="w-5 h-5 text-rose-600 mt-0.5 shrink-0" />
               <div className="flex-1 text-sm text-rose-800">
                 <p className="font-bold text-rose-900">
-                  Vượt quá giới hạn trần 12 ngày nghỉ/năm!
+                  Vượt quá giới hạn quỹ nghỉ 12 ngày/năm!
                 </p>
                 <p className="text-xs text-rose-700 mt-1">
                   {previewCalculation.errorMessage || previewCalculation.message}
@@ -308,7 +296,7 @@ export const CreateLeaveRequest = () => {
                   </p>
                 )}
                 <p className="text-xs font-semibold text-rose-800 mt-1">
-                  Tổng số ngày nghỉ trong 1 năm dương lịch không được vượt quá 12 ngày. Nút nộp đơn đã bị khóa.
+                  Mỗi nhân sự chỉ được nghỉ tối đa 12 ngày làm việc trong 1 năm dương lịch. Nút nộp đơn đã bị khóa.
                 </p>
               </div>
             </div>
@@ -330,7 +318,7 @@ export const CreateLeaveRequest = () => {
                   </ul>
                 )}
                 <p className="text-xs font-semibold text-rose-800 mt-1">
-                  Vui lòng đổi sang khoảng ngày khác để đăng ký nghỉ. Nút nộp đơn đã bị khóa.
+                  Vui lòng chọn khoảng ngày khác để nộp đơn. Nút nộp đơn đã bị khóa.
                 </p>
               </div>
             </div>
@@ -339,10 +327,10 @@ export const CreateLeaveRequest = () => {
               <AlertCircle className="w-5 h-5 text-rose-600 mt-0.5 shrink-0" />
               <div className="flex-1 text-sm text-rose-800">
                 <p className="font-bold text-rose-900">
-                  Bạn đã sử dụng hết quỹ phép cho loại nghỉ này (Còn lại: 0 ngày).
+                  Bạn đã sử dụng hết 12 ngày nghỉ trong năm nay (Còn lại: 0 ngày).
                 </p>
                 <p className="text-xs text-rose-700 mt-1">
-                  Vui lòng chọn loại nghỉ khác nếu bạn cần xin nghỉ thêm. Nút nộp đơn đã bị khóa.
+                  Không thể gửi thêm đơn xin nghỉ phép. Nút nộp đơn đã bị khóa.
                 </p>
               </div>
             </div>
@@ -354,7 +342,7 @@ export const CreateLeaveRequest = () => {
                   Số ngày xin nghỉ vượt quá số ngày phép còn lại!
                 </p>
                 <p className="text-xs text-rose-700 mt-1">
-                  Bạn đang chọn <strong>{previewCalculation.requestedDays}</strong> ngày làm việc, nhưng quỹ phép chỉ còn <strong>{previewCalculation.availableDays}</strong> ngày.
+                  Bạn đang chọn <strong>{previewCalculation.requestedDays}</strong> ngày làm việc, nhưng quỹ nghỉ năm chỉ còn <strong>{previewCalculation.availableDays}</strong> ngày.
                   {previewCalculation.maxAllowedEndDate && (
                     <span> Ngày kết thúc tối đa cho phép là <strong>{previewCalculation.maxAllowedEndDate}</strong>.</span>
                   )} Vui lòng giảm số ngày nghỉ để gửi đơn.
@@ -381,7 +369,7 @@ export const CreateLeaveRequest = () => {
               <CheckCircle2 className="w-5 h-5 text-emerald-600 mt-0.5 shrink-0" />
               <div className="flex-1 text-sm text-emerald-900">
                 <p className="font-bold text-emerald-900">
-                  Số ngày phép tính thực tế: <span className="text-lg text-emerald-700 font-extrabold">{previewCalculation.totalWorkingDays}</span> ngày làm việc
+                  Số ngày tính thực tế: <span className="text-lg text-emerald-700 font-extrabold">{previewCalculation.totalWorkingDays}</span> ngày làm việc
                 </p>
                 <p className="text-xs text-emerald-700 mt-1">
                   Đã tự động loại trừ {previewCalculation.weekendDaysCount} ngày cuối tuần (T7, CN)
@@ -404,25 +392,51 @@ export const CreateLeaveRequest = () => {
           </div>
         )}
 
-        {/* Lý do nghỉ */}
+        {/* Lý do xin nghỉ & Chip bấm nhanh */}
         <div>
-          <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
-            Lý do xin nghỉ <span className="text-rose-500">*</span>
-          </label>
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-2">
+            <label className="text-xs font-bold uppercase tracking-wider text-slate-600">
+              Lý do xin nghỉ <span className="text-rose-500">*</span>
+            </label>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-[11px] text-slate-400 font-medium flex items-center gap-1">
+                <Sparkles className="w-3 h-3 text-amber-500" /> Gợi ý nhanh:
+              </span>
+              {[
+                'Nghỉ ốm đau',
+                'Việc riêng gia đình',
+                'Nghỉ phép cá nhân',
+                'Khám chữa bệnh',
+              ].map((chip) => (
+                <button
+                  key={chip}
+                  type="button"
+                  onClick={() => handleQuickReason(chip)}
+                  className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-600 transition-colors border border-slate-200/60 cursor-pointer"
+                >
+                  {chip}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <textarea
             required
             rows={3}
             value={formData.reason}
             onChange={(e) => setFormData({ ...formData, reason: e.target.value })}
-            placeholder="Nêu rõ lý do xin nghỉ và kế hoạch bàn giao công việc..."
-            className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+            placeholder="Nhập rõ lý do xin nghỉ (ví dụ: Nghỉ ốm, Việc gia đình, Nghỉ phép cá nhân...) và người nhận bàn giao công việc..."
+            className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 font-medium"
           />
+          <p className="text-[11px] text-slate-400 mt-1">
+            * Bắt buộc tối thiểu 5 ký tự để Quản lý và Admin/HR nắm rõ thông tin trước khi duyệt.
+          </p>
         </div>
 
         {/* Đính kèm minh chứng */}
         <div>
           <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
-            Đính kèm minh chứng (Ảnh / Giấy tờ y tế / PDF - Tối đa 5MB)
+            Đính kèm minh chứng nếu có (Ảnh / Giấy tờ y tế / PDF - Tối đa 5MB)
           </label>
 
           {formData.attachmentUrl ? (
@@ -437,7 +451,7 @@ export const CreateLeaveRequest = () => {
                   setFormData({ ...formData, attachmentUrl: '' });
                   setFileName('');
                 }}
-                className="text-slate-400 hover:text-rose-600 p-1"
+                className="text-slate-400 hover:text-rose-600 p-1 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>

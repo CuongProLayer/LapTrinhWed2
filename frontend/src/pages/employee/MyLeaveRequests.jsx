@@ -143,7 +143,7 @@ export const MyLeaveRequests = () => {
               <thead className="bg-slate-50/80 text-xs font-bold uppercase text-slate-400 border-b border-slate-100">
                 <tr>
                   <th className="py-3.5 px-6">Mã đơn</th>
-                  <th className="py-3.5 px-4">Loại phép</th>
+                  <th className="py-3.5 px-4 min-w-[200px]">Lý do xin nghỉ</th>
                   <th className="py-3.5 px-4">Thời gian nghỉ</th>
                   <th className="py-3.5 px-4">Số ngày</th>
                   <th className="py-3.5 px-4">Trạng thái</th>
@@ -157,8 +157,10 @@ export const MyLeaveRequests = () => {
                     <td className="py-4 px-6 font-mono font-bold text-slate-700">
                       {r.code || `LR-${r.id}`}
                     </td>
-                    <td className="py-4 px-4 font-semibold text-slate-800">
-                      {r.leaveTypeName || 'Phép năm'}
+                    <td className="py-4 px-4 font-medium text-slate-800">
+                      <p className="line-clamp-2 max-w-xs text-xs sm:text-sm font-medium" title={r.reason}>
+                        {r.reason}
+                      </p>
                     </td>
                     <td className="py-4 px-4 text-slate-600 font-medium">
                       {new Date(r.startDate).toLocaleDateString('vi-VN')} &rarr;{' '}

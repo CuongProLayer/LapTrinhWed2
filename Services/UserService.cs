@@ -90,20 +90,20 @@ public class UserService : IUserService
             await _uow.Context.Users.AddAsync(user);
             await _uow.SaveChangesAsync();
 
-            // Tự động khởi tạo số dư phép (LeaveBalances) năm hiện tại cho nhân sự mới
+            // Tự động khởi tạo duy nhất 1 bản ghi LeaveBalance (Quỹ chung 12 ngày/năm) cho nhân sự mới
             var currentYear = DateTime.Now.Year;
-            var leaveTypesWithQuota = await _uow.Context.LeaveTypes
-                .Where(lt => lt.IsActive && lt.DefaultDaysPerYear > 0)
-                .ToListAsync();
+            var defaultLeaveType = await _uow.Context.LeaveTypes
+                .OrderBy(lt => lt.Id)
+                .FirstOrDefaultAsync(lt => lt.IsActive) ?? await _uow.Context.LeaveTypes.FirstOrDefaultAsync();
 
-            foreach (var lt in leaveTypesWithQuota)
+            if (defaultLeaveType != null)
             {
                 var balance = new LeaveBalance
                 {
                     UserId = user.Id,
-                    LeaveTypeId = lt.Id,
+                    LeaveTypeId = defaultLeaveType.Id,
                     Year = currentYear,
-                    TotalDays = lt.DefaultDaysPerYear,
+                    TotalDays = 12m,
                     UsedDays = 0,
                     PendingDays = 0,
                     CarryOverDays = 0,

@@ -10,15 +10,15 @@ public static class DbSeeder
         const int currentYear = 2026;
 
         // ─────────────────────────────────────────────────────────────
-        // 1. Seed 4 Loại phép chuẩn (LeaveTypes)
+        // 1. Seed duy nhất 1 Loại phép chuẩn: Nghỉ phép năm (Quỹ chung) 12 ngày
         // ─────────────────────────────────────────────────────────────
-        var annualType = context.LeaveTypes.FirstOrDefault(lt => lt.Name.Contains("Phép năm"));
+        var annualType = context.LeaveTypes.FirstOrDefault();
         if (annualType == null)
         {
             annualType = new LeaveType
             {
-                Name = "Phép năm",
-                Description = "Nghỉ phép hưởng nguyên lương theo quy định hàng năm",
+                Name = "Nghỉ phép năm (Quỹ chung)",
+                Description = "Quỹ nghỉ phép năm chung tối đa 12 ngày làm việc cho mỗi nhân sự",
                 DefaultDaysPerYear = 12,
                 IsCarryOverAllowed = true,
                 RequiresDocument = false,
@@ -29,74 +29,30 @@ public static class DbSeeder
         }
         else
         {
+            annualType.Name = "Nghỉ phép năm (Quỹ chung)";
+            annualType.Description = "Quỹ nghỉ phép năm chung tối đa 12 ngày làm việc cho mỗi nhân sự";
             annualType.DefaultDaysPerYear = 12;
             annualType.IsActive = true;
         }
 
-        var sickType = context.LeaveTypes.FirstOrDefault(lt => lt.Name.Contains("Nghỉ ốm"));
-        if (sickType == null)
-        {
-            sickType = new LeaveType
-            {
-                Name = "Nghỉ ốm",
-                Description = "Nghỉ ốm đau có xác nhận của cơ sở y tế",
-                DefaultDaysPerYear = 5,
-                IsCarryOverAllowed = false,
-                RequiresDocument = true,
-                IsActive = true,
-                CreatedAt = DateTime.Now
-            };
-            context.LeaveTypes.Add(sickType);
-        }
-        else
-        {
-            sickType.DefaultDaysPerYear = 5;
-            sickType.IsActive = true;
-        }
-
-        var personalType = context.LeaveTypes.FirstOrDefault(lt => lt.Name.Contains("việc riêng"));
-        if (personalType == null)
-        {
-            personalType = new LeaveType
-            {
-                Name = "Nghỉ việc riêng",
-                Description = "Nghỉ kết hôn, gia đình có việc hiếu hỷ theo quy định",
-                DefaultDaysPerYear = 3,
-                IsCarryOverAllowed = false,
-                RequiresDocument = false,
-                IsActive = true,
-                CreatedAt = DateTime.Now
-            };
-            context.LeaveTypes.Add(personalType);
-        }
-        else
-        {
-            personalType.DefaultDaysPerYear = 3;
-            personalType.IsActive = true;
-        }
-
-        var unpaidType = context.LeaveTypes.FirstOrDefault(lt => lt.Name.Contains("không lương"));
-        if (unpaidType == null)
-        {
-            unpaidType = new LeaveType
-            {
-                Name = "Nghỉ không lương",
-                Description = "Nghỉ việc riêng không hưởng lương",
-                DefaultDaysPerYear = 0,
-                IsCarryOverAllowed = false,
-                RequiresDocument = false,
-                IsActive = true,
-                CreatedAt = DateTime.Now
-            };
-            context.LeaveTypes.Add(unpaidType);
-        }
-        else
-        {
-            unpaidType.DefaultDaysPerYear = 0;
-            unpaidType.IsActive = true;
-        }
-
         context.SaveChanges();
+
+        // Chuyển toàn bộ LeaveRequests cũ về loại phép duy nhất này và xóa các loại phép thừa
+        var otherLeaveTypes = context.LeaveTypes.Where(lt => lt.Id != annualType.Id).ToList();
+        if (otherLeaveTypes.Any())
+        {
+            var otherIds = otherLeaveTypes.Select(lt => lt.Id).ToList();
+            var requestsToUpdate = context.LeaveRequests.Where(r => otherIds.Contains(r.LeaveTypeId)).ToList();
+            foreach (var r in requestsToUpdate)
+            {
+                r.LeaveTypeId = annualType.Id;
+            }
+
+            var balancesToDelete = context.LeaveBalances.Where(b => otherIds.Contains(b.LeaveTypeId)).ToList();
+            context.LeaveBalances.RemoveRange(balancesToDelete);
+            context.LeaveTypes.RemoveRange(otherLeaveTypes);
+            context.SaveChanges();
+        }
 
         // ─────────────────────────────────────────────────────────────
         // 2. Seed Ngày lễ Việt Nam năm 2026 (Holidays)
@@ -264,7 +220,7 @@ public static class DbSeeder
             new()
             {
                 UserId = userDict["emp1.acc@company.com"].Id,
-                LeaveTypeId = personalType.Id,
+                LeaveTypeId = annualType.Id,
                 StartDate = new DateTime(2026, 11, 28),
                 EndDate = new DateTime(2026, 11, 28),
                 Session = "FullDay",
@@ -376,7 +332,7 @@ public static class DbSeeder
             new()
             {
                 UserId = userDict["cb.hr@company.com"].Id,
-                LeaveTypeId = sickType.Id,
+                LeaveTypeId = annualType.Id,
                 StartDate = new DateTime(2026, 4, 8),
                 EndDate = new DateTime(2026, 4, 9),
                 Session = "FullDay",
@@ -450,7 +406,7 @@ public static class DbSeeder
             new()
             {
                 UserId = userDict["emp3.it@company.com"].Id,
-                LeaveTypeId = personalType.Id,
+                LeaveTypeId = annualType.Id,
                 StartDate = new DateTime(2026, 5, 21),
                 EndDate = new DateTime(2026, 5, 22),
                 Session = "FullDay",
@@ -524,7 +480,7 @@ public static class DbSeeder
             new()
             {
                 UserId = userDict["emp3.acc@company.com"].Id,
-                LeaveTypeId = sickType.Id,
+                LeaveTypeId = annualType.Id,
                 StartDate = new DateTime(2026, 6, 24),
                 EndDate = new DateTime(2026, 6, 25),
                 Session = "FullDay",
@@ -542,7 +498,7 @@ public static class DbSeeder
             new()
             {
                 UserId = userDict["cashier.acc@company.com"].Id,
-                LeaveTypeId = personalType.Id,
+                LeaveTypeId = annualType.Id,
                 StartDate = new DateTime(2026, 8, 26),
                 EndDate = new DateTime(2026, 8, 27),
                 Session = "FullDay",
@@ -593,7 +549,7 @@ public static class DbSeeder
             new()
             {
                 UserId = userDict["assistant.bod@company.com"].Id,
-                LeaveTypeId = personalType.Id,
+                LeaveTypeId = annualType.Id,
                 StartDate = new DateTime(2026, 12, 10),
                 EndDate = new DateTime(2026, 12, 11),
                 Session = "FullDay",
@@ -645,7 +601,7 @@ public static class DbSeeder
             new()
             {
                 UserId = userDict["emp2.acc@company.com"].Id,
-                LeaveTypeId = sickType.Id,
+                LeaveTypeId = annualType.Id,
                 StartDate = new DateTime(2026, 12, 21),
                 EndDate = new DateTime(2026, 12, 22),
                 Session = "FullDay",
@@ -728,7 +684,7 @@ public static class DbSeeder
             new()
             {
                 UserId = userDict["trainer.hr@company.com"].Id,
-                LeaveTypeId = personalType.Id,
+                LeaveTypeId = annualType.Id,
                 StartDate = new DateTime(2026, 5, 27),
                 EndDate = new DateTime(2026, 5, 28),
                 Session = "FullDay",
@@ -786,9 +742,16 @@ public static class DbSeeder
     public static void SyncLeaveBalances(AppDbContext context, int year)
     {
         var activeUsers = context.Users.Where(u => u.IsActive).ToList();
-        var trackedLeaveTypes = context.LeaveTypes
-            .Where(lt => lt.IsActive && lt.DefaultDaysPerYear > 0)
-            .ToList();
+        var defaultType = context.LeaveTypes.OrderBy(lt => lt.Id).FirstOrDefault();
+        if (defaultType == null) return;
+
+        // Xóa bất kỳ balance nào không thuộc defaultType
+        var extraBalances = context.LeaveBalances.Where(b => b.LeaveTypeId != defaultType.Id).ToList();
+        if (extraBalances.Any())
+        {
+            context.LeaveBalances.RemoveRange(extraBalances);
+            context.SaveChanges();
+        }
 
         var allYearRequests = context.LeaveRequests
             .Where(r => r.StartDate.Year == year || r.EndDate.Year == year)
@@ -796,50 +759,45 @@ public static class DbSeeder
 
         foreach (var user in activeUsers)
         {
-            foreach (var lt in trackedLeaveTypes)
+            var bal = context.LeaveBalances.FirstOrDefault(b =>
+                b.UserId == user.Id &&
+                b.LeaveTypeId == defaultType.Id &&
+                b.Year == year);
+
+            if (bal == null)
             {
-                var bal = context.LeaveBalances.FirstOrDefault(b =>
-                    b.UserId == user.Id &&
-                    b.LeaveTypeId == lt.Id &&
-                    b.Year == year);
-
-                if (bal == null)
+                bal = new LeaveBalance
                 {
-                    bal = new LeaveBalance
-                    {
-                        UserId = user.Id,
-                        LeaveTypeId = lt.Id,
-                        Year = year,
-                        TotalDays = lt.DefaultDaysPerYear,
-                        CarryOverDays = 0,
-                        UsedDays = 0,
-                        PendingDays = 0,
-                        UpdatedAt = DateTime.Now
-                    };
-                    context.LeaveBalances.Add(bal);
-                }
-                else
-                {
-                    bal.TotalDays = lt.DefaultDaysPerYear;
-                }
-
-                // Tính toán chính xác từ LeaveRequests
-                var approvedDays = allYearRequests
-                    .Where(r => r.UserId == user.Id &&
-                                r.LeaveTypeId == lt.Id &&
-                                r.Status.Equals("Approved", StringComparison.OrdinalIgnoreCase))
-                    .Sum(r => r.TotalDays);
-
-                var pendingDays = allYearRequests
-                    .Where(r => r.UserId == user.Id &&
-                                r.LeaveTypeId == lt.Id &&
-                                r.Status.Equals("Pending", StringComparison.OrdinalIgnoreCase))
-                    .Sum(r => r.TotalDays);
-
-                bal.UsedDays = approvedDays;
-                bal.PendingDays = pendingDays;
-                bal.UpdatedAt = DateTime.Now;
+                    UserId = user.Id,
+                    LeaveTypeId = defaultType.Id,
+                    Year = year,
+                    TotalDays = 12m,
+                    CarryOverDays = 0,
+                    UsedDays = 0,
+                    PendingDays = 0,
+                    UpdatedAt = DateTime.Now
+                };
+                context.LeaveBalances.Add(bal);
             }
+            else
+            {
+                bal.TotalDays = 12m;
+            }
+
+            // Tính toán chính xác từ LeaveRequests (Approved & Pending)
+            var approvedDays = allYearRequests
+                .Where(r => r.UserId == user.Id &&
+                            r.Status.Equals("Approved", StringComparison.OrdinalIgnoreCase))
+                .Sum(r => r.TotalDays);
+
+            var pendingDays = allYearRequests
+                .Where(r => r.UserId == user.Id &&
+                            r.Status.Equals("Pending", StringComparison.OrdinalIgnoreCase))
+                .Sum(r => r.TotalDays);
+
+            bal.UsedDays = approvedDays;
+            bal.PendingDays = pendingDays;
+            bal.UpdatedAt = DateTime.Now;
         }
 
         context.SaveChanges();
