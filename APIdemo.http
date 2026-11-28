@@ -1,0 +1,56 @@
+@APIdemo_HostAddress = http://localhost:5136
+
+### ========================================================
+### PHÂN TRANG (PAGINATION), TÌM KIẾM (SEARCH) & SẮP XẾP (SORT)
+### ========================================================
+
+### 1. Phân trang trang 1 (10 người dùng đầu tiên)
+GET {{APIdemo_HostAddress}}/api/Users?pageNumber=1&pageSize=10
+Accept: application/json
+
+### 2. Phân trang trang 2 (10 người dùng tiếp theo)
+GET {{APIdemo_HostAddress}}/api/Users?pageNumber=2&pageSize=10
+Accept: application/json
+
+### 3. Tìm kiếm theo từ khóa SearchTerm (Username, FullName hoặc Email)
+GET {{APIdemo_HostAddress}}/api/Users?searchTerm=user100&pageNumber=1&pageSize=10
+Accept: application/json
+
+### 4. Lọc (Filter) theo vai trò Role = Admin
+GET {{APIdemo_HostAddress}}/api/Users?role=Admin&pageNumber=1&pageSize=10
+Accept: application/json
+
+### 5. Sắp xếp (Sorting) theo Email giảm dần (isDescending=true)
+GET {{APIdemo_HostAddress}}/api/Users?sortBy=email&isDescending=true&pageNumber=1&pageSize=10
+Accept: application/json
+
+### 6. Kết hợp vừa Search, vừa Filter, vừa Sort, vừa Phân trang
+GET {{APIdemo_HostAddress}}/api/Users?searchTerm=user&role=Manager&sortBy=createdat&isDescending=true&pageNumber=1&pageSize=5
+Accept: application/json
+
+### ========================================================
+### FILE UPLOAD & ENVIRONMENT APIS
+### ========================================================
+
+### 7. Đọc cấu hình Environment
+GET {{APIdemo_HostAddress}}/api/files/environment
+Accept: application/json
+
+### 8. Nhận diện file không cần lưu (/api/files/identify)
+POST {{APIdemo_HostAddress}}/api/files/identify
+Content-Type: multipart/form-data; boundary=boundary
+
+--boundary
+Content-Disposition: form-data; name="file"; filename="sample.docx"
+Content-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document
+
+< ./wwwroot/images/sample.docx
+--boundary--
+
+### 9. Xem lịch sử upload
+GET {{APIdemo_HostAddress}}/api/files/history
+Accept: application/json
+
+### 10. Xóa lịch sử upload
+DELETE {{APIdemo_HostAddress}}/api/files/history
+Accept: application/json

@@ -1,0 +1,10 @@
+global using ApiDemo.DTOs.Auth;
+global using ApiDemo.DTOs.Common;
+global using ApiDemo.DTOs.Departments;
+global using ApiDemo.DTOs.Holidays;
+global using ApiDemo.DTOs.LeaveBalances;
+global using ApiDemo.DTOs.LeaveRequests;
+global using ApiDemo.DTOs.LeaveTypes;
+global using ApiDemo.DTOs.Notifications;
+global using ApiDemo.DTOs.Reports;
+global using ApiDemo.DTOs.Users;
