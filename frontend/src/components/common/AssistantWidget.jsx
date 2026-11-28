@@ -121,15 +121,30 @@ export const AssistantWidget = () => {
         },
       ]);
     } catch (err) {
-      toast.error('Không thể kết nối với Trợ lý HRM. Vui lòng thử lại.');
-      setMessages((prev) => [
-        ...prev,
-        {
-          sender: 'assistant',
-          text: '⚠️ Đã xảy ra lỗi khi kết nối với máy chủ. Vui lòng thử lại sau ít giây.',
-          mode: 'LOCAL_DB',
-        },
-      ]);
+      if (err.response?.status === 429) {
+        const rateLimitMsg =
+          err.response?.data?.message ||
+          'Bạn gửi tin nhắn hơi nhanh rồi, vui lòng đợi vài giây rồi nhắn lại nhé.';
+        toast.error(rateLimitMsg);
+        setMessages((prev) => [
+          ...prev,
+          {
+            sender: 'assistant',
+            text: `⏳ **Bạn gửi tin nhắn hơi nhanh rồi!**\n${rateLimitMsg}`,
+            mode: 'LOCAL_DB',
+          },
+        ]);
+      } else {
+        toast.error('Không thể kết nối với Trợ lý HRM. Vui lòng thử lại.');
+        setMessages((prev) => [
+          ...prev,
+          {
+            sender: 'assistant',
+            text: '⚠️ Đã xảy ra lỗi khi kết nối với máy chủ. Vui lòng thử lại sau ít giây.',
+            mode: 'LOCAL_DB',
+          },
+        ]);
+      }
     } finally {
       setLoading(false);
     }
@@ -217,32 +232,82 @@ export const AssistantWidget = () => {
     setIsOpen(false);
   };
 
-  // Helper format văn bản có markdown đơn giản: bold **...**, bullet •, newline
+  // Helper render markdown an toàn: **in đậm**, *in nghiêng*, _in nghiêng_, gạch đầu dòng • hoặc -
+  const renderFormattedInline = (inlineText) => {
+    if (!inlineText) return null;
+    // Tách thành các token: **bold**, *italic*, _italic_
+    const regex = /(\*\*.*?\*\*|\*[^*\n]+?\*|_[^_\n]+?_)/g;
+    const tokens = [];
+    let lastIndex = 0;
+    let match;
+
+    while ((match = regex.exec(inlineText)) !== null) {
+      if (match.index > lastIndex) {
+        tokens.push({ type: 'text', content: inlineText.substring(lastIndex, match.index) });
+      }
+      const raw = match[0];
+      if (raw.startsWith('**') && raw.endsWith('**')) {
+        tokens.push({ type: 'bold', content: raw.slice(2, -2) });
+      } else if (raw.startsWith('*') && raw.endsWith('*')) {
+        tokens.push({ type: 'italic', content: raw.slice(1, -1) });
+      } else if (raw.startsWith('_') && raw.endsWith('_')) {
+        tokens.push({ type: 'italic', content: raw.slice(1, -1) });
+      }
+      lastIndex = regex.lastIndex;
+    }
+
+    if (lastIndex < inlineText.length) {
+      tokens.push({ type: 'text', content: inlineText.substring(lastIndex) });
+    }
+
+    return tokens.map((token, i) => {
+      if (token.type === 'bold') {
+        return (
+          <strong key={i} className="font-bold text-slate-900">
+            {token.content}
+          </strong>
+        );
+      }
+      if (token.type === 'italic') {
+        return (
+          <em key={i} className="italic text-slate-700">
+            {token.content}
+          </em>
+        );
+      }
+      // Dọn sạch các ký tự '*' đơn lẻ còn sót lại
+      const cleanContent = token.content.replace(/\*/g, '');
+      return <span key={i}>{cleanContent}</span>;
+    });
+  };
+
   const renderFormattedText = (text) => {
     if (!text) return null;
     const lines = text.split('\n');
 
     return (
-      <div className="space-y-1 text-xs sm:text-sm leading-relaxed">
+      <div className="space-y-1.5 text-xs sm:text-sm leading-relaxed">
         {lines.map((line, idx) => {
-          if (!line.trim()) {
-            return <div key={idx} className="h-1.5" />;
+          const trimmed = line.trim();
+          if (!trimmed) {
+            return <div key={idx} className="h-1" />;
           }
 
-          // Thay thế **bold**
-          const parts = line.split(/(\*\*.*?\*\*)/g);
+          // Kiểm tra danh sách đầu dòng (bullet: •, -, *)
+          const isBullet = trimmed.startsWith('•') || trimmed.startsWith('- ') || trimmed.startsWith('* ');
+          if (isBullet) {
+            const cleanLine = trimmed.replace(/^[•\-*]\s*/, '');
+            return (
+              <div key={idx} className="flex items-start gap-1.5 pl-1.5">
+                <span className="text-amber-500 font-bold shrink-0 mt-0.5">•</span>
+                <div className="flex-1 text-slate-700">{renderFormattedInline(cleanLine)}</div>
+              </div>
+            );
+          }
+
           return (
-            <p key={idx} className={line.startsWith('•') ? 'pl-2 text-slate-700' : ''}>
-              {parts.map((part, pIdx) => {
-                if (part.startsWith('**') && part.endsWith('**')) {
-                  return (
-                    <strong key={pIdx} className="font-bold text-slate-900">
-                      {part.slice(2, -2)}
-                    </strong>
-                  );
-                }
-                return part;
-              })}
+            <p key={idx} className="text-slate-800">
+              {renderFormattedInline(line)}
             </p>
           );
         })}

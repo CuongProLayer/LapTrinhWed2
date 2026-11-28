@@ -95,11 +95,20 @@ try
         options.OnRejected = async (context, token) =>
         {
             context.HttpContext.Response.ContentType = "application/json; charset=utf-8";
-            var response = new
+            string msg = "Bạn đã gửi quá nhiều yêu cầu trong thời gian ngắn. Vui lòng thử lại sau ít phút.";
+            if (context.HttpContext.Request.Path.StartsWithSegments("/api/assistant/chat", StringComparison.OrdinalIgnoreCase))
             {
-                success = false,
-                statusCode = 429,
-                message = "Bạn đã gửi quá nhiều yêu cầu trong thời gian ngắn. Vui lòng thử lại sau ít phút."
+                msg = "Bạn đang nhắn quá nhanh (tối đa 20 tin/phút). Vui lòng thử lại sau giây lát.";
+            }
+
+            var response = new ApiErrorResponse
+            {
+                Success = false,
+                StatusCode = StatusCodes.Status429TooManyRequests,
+                Message = msg,
+                Errors = new List<string> { msg },
+                TraceId = context.HttpContext.TraceIdentifier,
+                Timestamp = DateTime.UtcNow
             };
             await context.HttpContext.Response.WriteAsJsonAsync(response, cancellationToken: token);
         };
@@ -123,6 +132,24 @@ try
                     Window = TimeSpan.FromMinutes(1),
                     QueueLimit = 0
                 }));
+
+        options.AddPolicy("ChatLimit", httpContext =>
+        {
+            var userId = httpContext.User?.FindFirst(ClaimTypes.NameIdentifier)?.Value
+                         ?? httpContext.User?.FindFirst("id")?.Value
+                         ?? httpContext.User?.FindFirst("sub")?.Value
+                         ?? httpContext.Connection.RemoteIpAddress?.ToString()
+                         ?? "anonymous_chat_user";
+
+            return RateLimitPartition.GetFixedWindowLimiter(
+                partitionKey: $"chat_{userId}",
+                factory: _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 20,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0
+                });
+        });
 
         options.AddPolicy("ApiGeneralLimit", httpContext =>
             RateLimitPartition.GetFixedWindowLimiter(

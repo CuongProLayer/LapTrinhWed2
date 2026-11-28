@@ -27,117 +27,194 @@ public class LocalAssistantFallbackService : ILocalAssistantFallbackService
 
     public async Task<ChatResponseDto> GenerateResponseAsync(string userMessage, AssistantDataContext context)
     {
-        var normalized = NormalizeText(userMessage);
-        var role = context.Role;
-
-        // ─────────────────────────────────────────────────────────────
-        // 0. Nhóm Ưu Tiên: Ý định Xin nghỉ phép / Tạo đơn xin nghỉ
-        // ─────────────────────────────────────────────────────────────
-        bool isRulesQuery = ContainsAny(normalized, "quy dinh", "chinh sach", "huong dan", "luat", "cach tao don", "cach xin nghi");
-        bool hasLeaveIntent = !isRulesQuery && (
-            ContainsAny(normalized, "muon nghi", "xin nghi", "tao don", "dang ky nghi", "nghi ngay", "cho toi nghi", "dang ky phep", "cho nghi", "nghi tu", "nghi hom nay", "nghi ngay mai", "nghi phep")
-            || (normalized.Contains("nghi") && (normalized.Contains("hom nay") || normalized.Contains("ngay mai") || Regex.IsMatch(userMessage, @"\d{1,2}[/.-]\d{1,2}")))
-        );
-
-        if (hasLeaveIntent)
+        try
         {
-            var (parsedStart, parsedEnd, session, reason) = ParseLeaveIntent(userMessage, context.TargetYear);
+            var normalized = NormalizeText(userMessage);
+            var role = context.Role;
 
-            // 0.1 Nếu có ý định xin nghỉ nhưng chưa ghi rõ ngày
-            if (!parsedStart.HasValue || !parsedEnd.HasValue)
+            // ─────────────────────────────────────────────────────────────
+            // -1. Nhóm Ngoài Lề: Câu hỏi không thuộc phạm vi HRM (ăn uống, thời tiết, toán...)
+            // ─────────────────────────────────────────────────────────────
+            if (IsOffTopicQuery(normalized))
             {
                 return new ChatResponseDto
                 {
-                    Reply = "⚡ **Bạn muốn đăng ký nghỉ vào ngày nào?**\n\n" +
-                            "Bạn vui lòng nhắn rõ ngày để mình kiểm tra quỹ phép và lập phiếu nháp cho bạn nhé!\n\n" +
-                            "**Cú pháp nhắn mẫu:**\n" +
-                            "• *\"Tôi muốn xin nghỉ ngày 30/11/2026 lý do việc gia đình\"*\n" +
-                            "• *\"Xin nghỉ từ 01/12/2026 đến 03/12/2026 vì đi du lịch\"*\n" +
-                            "• *\"Xin nghỉ ngày mai ca sáng do bị cảm cúm\"*",
-                    Mode = "LOCAL_DB",
-                    SuggestedQuestions = new List<string>
-                    {
-                        $"Tôi muốn xin nghỉ ngày {DateTime.Today.AddDays(1):dd/MM/yyyy} lý do việc gia đình",
-                        $"Xin nghỉ ngày {DateTime.Today.AddDays(2):dd/MM/yyyy} ca sáng",
-                        "Tôi còn mấy ngày nghỉ năm nay?"
-                    },
-                    ActionLink = new AssistantActionDto { Label = "Mở Form tạo đơn chi tiết →", Url = "/employee/create-request" }
-                };
-            }
-
-            // 0.2 Đã trích xuất được ngày -> Gọi LeaveRequestService để kiểm tra toàn bộ điều kiện
-            var calcDto = new CalculateLeaveDaysDto
-            {
-                LeaveTypeId = 1, // Quỹ chung duy nhất
-                UserId = context.UserId,
-                StartDate = parsedStart.Value,
-                EndDate = parsedEnd.Value,
-                Session = session
-            };
-
-            var calcResult = await _leaveRequestService.CalculateDaysAsync(calcDto, null);
-
-            // Nếu vi phạm điều kiện nghiệp vụ
-            if (!calcResult.CanSubmit)
-            {
-                var sbError = new StringBuilder();
-
-                if (calcResult.IsOverlapping)
-                {
-                    sbError.AppendLine("⚠️ **Trùng lịch nghỉ đã có:**");
-                    sbError.AppendLine(calcResult.ErrorMessage ?? "Bạn đã có một đơn nghỉ phép khác giao với khoảng thời gian này.");
-                    sbError.AppendLine("\nVui lòng kiểm tra lại danh sách đơn của bạn hoặc chọn khoảng thời gian khác.");
-                }
-                else if (calcResult.IsDailyQuotaExceeded)
-                {
-                    sbError.AppendLine("⚠️ **Đã hết suất nghỉ phép:**");
-                    sbError.AppendLine(calcResult.ErrorMessage ?? "Ngày trong khoảng bạn chọn đã đạt tối đa 3/3 người nghỉ trên toàn công ty.");
-
-                    // Tìm ngày làm việc gần nhất tiếp theo còn trống (< 3 người)
-                    var nextAvailable = await FindNextAvailableWorkingDateAsync(parsedEnd.Value.AddDays(1), context.UserId);
-                    if (nextAvailable.HasValue)
-                    {
-                        sbError.AppendLine();
-                        sbError.AppendLine($"💡 **Gợi ý ngày trống:** Ngày **{nextAvailable.Value.Date:dd/MM/yyyy}** hiện mới có **{nextAvailable.Value.CurrentCount}/3** người nghỉ (còn suất). Bạn có muốn đăng ký ngày này không?");
-                    }
-                }
-                else if (calcResult.IsAnnualLimitExceeded || calcResult.IsOutOfBalance || calcResult.IsExceedingBalance)
-                {
-                    sbError.AppendLine("⚠️ **Vượt quá quỹ ngày nghỉ:**");
-                    sbError.AppendLine(calcResult.ErrorMessage ?? "Số ngày xin nghỉ vượt quá hạn mức quỹ phép cho phép.");
-                    sbError.AppendLine($"\nQuỹ phép hiện tại của bạn còn **{context.AnnualRemainingDays:0.#}** ngày làm việc trong năm {context.TargetYear}.");
-                }
-                else if (calcResult.TotalWorkingDays <= 0)
-                {
-                    sbError.AppendLine("⚠️ **Không có ngày làm việc nào:**");
-                    sbError.AppendLine($"Khoảng thời gian bạn chọn ({parsedStart.Value:dd/MM/yyyy} - {parsedEnd.Value:dd/MM/yyyy}) rơi vào Thứ 7, Chủ Nhật hoặc ngày lễ ({string.Join(", ", calcResult.HolidaysEncountered)}).");
-                    sbError.AppendLine("\nBạn không cần tạo đơn nghỉ phép vào những ngày không làm việc này.");
-                }
-                else
-                {
-                    sbError.AppendLine("⚠️ **Đơn xin nghỉ chưa hợp lệ:**");
-                    sbError.AppendLine(calcResult.ErrorMessage ?? calcResult.Message);
-                }
-
-                var suggestedQ = new List<string>
-                {
-                    "Tôi còn mấy ngày nghỉ năm nay?",
-                    "30 ngày tới ngày nào đã kín 3/3?",
-                    "Xem lịch sử đơn của tôi"
-                };
-
-                return new ChatResponseDto
-                {
-                    Reply = sbError.ToString().TrimEnd(),
+                    Reply = "Mình là Trợ lý HRM chuyên hỗ trợ tra cứu quỹ phép, lịch nghỉ và tạo đơn xin nghỉ phép nên chưa hỗ trợ nội dung ngoài công việc này. Bạn có thể chọn nhanh các gợi ý bên dưới nhé!",
                     Mode = "LOCAL_DB",
                     DraftLeaveRequest = null,
-                    SuggestedQuestions = suggestedQ,
-                    ActionLink = new AssistantActionDto { Label = "Mở Form tạo đơn chi tiết →", Url = "/employee/create-request" }
+                    SuggestedQuestions = GetSuggestedQuestionsForRole(role)
                 };
             }
 
-            // 0.3 Tất cả điều kiện đều HỢP LỆ (CanSubmit == true) -> Lập phiếu nháp DraftLeaveRequest
-            int maxConcurrent = await GetMaxConcurrentLeavesInRangeAsync(parsedStart.Value, parsedEnd.Value, context.UserId);
+            // ─────────────────────────────────────────────────────────────
+            // 0. Nhóm Ưu Tiên: Ý định Xin nghỉ phép / Tạo đơn xin nghỉ
+            // ─────────────────────────────────────────────────────────────
+            bool isRulesQuery = ContainsAny(normalized, "quy dinh", "chinh sach", "huong dan", "luat", "cach tao don", "cach xin nghi");
+            bool hasLeaveIntent = !isRulesQuery && (
+                ContainsAny(normalized, "muon nghi", "xin nghi", "tao don", "dang ky nghi", "nghi ngay", "cho toi nghi", "dang ky phep", "cho nghi", "nghi tu", "nghi hom nay", "nghi ngay mai", "nghi phep")
+                || (normalized.Contains("nghi") && (normalized.Contains("hom nay") || normalized.Contains("ngay mai") || Regex.IsMatch(userMessage, @"\d{1,2}[/.-]\d{1,2}")))
+            );
+
+            if (hasLeaveIntent)
+            {
+                // 0.0 Kiểm tra nếu người dùng nhập ngày sai định dạng hoặc không tồn tại trên lịch (vd: 31/02/2026, 99/99)
+                if (ContainsInvalidDatePattern(userMessage))
+                {
+                    return new ChatResponseDto
+                    {
+                        Reply = "⚠️ **Ngày bạn nhập không hợp lệ trên lịch.** Vui lòng nhập đúng định dạng dd/MM/yyyy (ví dụ: 30/11/2026).",
+                        Mode = "LOCAL_DB",
+                        DraftLeaveRequest = null,
+                        SuggestedQuestions = new List<string>
+                        {
+                            $"Tôi muốn xin nghỉ ngày {DateTime.Today.AddDays(1):dd/MM/yyyy} lý do việc cá nhân",
+                            "Tôi còn mấy ngày nghỉ năm nay?",
+                            "Xem lịch sử đơn của tôi"
+                        },
+                        ActionLink = new AssistantActionDto { Label = "Mở Form tạo đơn chi tiết →", Url = "/employee/create-request" }
+                    };
+                }
+
+                var (parsedStart, parsedEnd, session, reason) = ParseLeaveIntent(userMessage, context.TargetYear);
+
+                // 0.1 Nếu có ý định xin nghỉ nhưng chưa ghi rõ ngày
+                if (!parsedStart.HasValue || !parsedEnd.HasValue)
+                {
+                    return new ChatResponseDto
+                    {
+                        Reply = "⚡ **Bạn muốn đăng ký nghỉ vào ngày nào?**\n\n" +
+                                "Bạn vui lòng nhắn rõ ngày để mình kiểm tra quỹ phép và lập phiếu nháp cho bạn nhé!\n\n" +
+                                "**Cú pháp nhắn mẫu:**\n" +
+                                "• *\"Tôi muốn xin nghỉ ngày 30/11/2026 lý do việc gia đình\"*\n" +
+                                "• *\"Xin nghỉ từ 01/12/2026 đến 03/12/2026 vì đi du lịch\"*\n" +
+                                "• *\"Xin nghỉ ngày mai ca sáng do bị cảm cúm\"*",
+                        Mode = "LOCAL_DB",
+                        SuggestedQuestions = new List<string>
+                        {
+                            $"Tôi muốn xin nghỉ ngày {DateTime.Today.AddDays(1):dd/MM/yyyy} lý do việc gia đình",
+                            $"Xin nghỉ ngày {DateTime.Today.AddDays(2):dd/MM/yyyy} ca sáng",
+                            "Tôi còn mấy ngày nghỉ năm nay?"
+                        },
+                        ActionLink = new AssistantActionDto { Label = "Mở Form tạo đơn chi tiết →", Url = "/employee/create-request" }
+                    };
+                }
+
+                // 0.2 Kiểm tra nếu ngày xin nghỉ rơi vào quá khứ (nhỏ hơn hôm nay)
+                if (parsedStart.Value.Date < DateTime.Today)
+                {
+                    return new ChatResponseDto
+                    {
+                        Reply = $"⚠️ **Không thể tạo đơn xin nghỉ cho ngày trong quá khứ ({parsedStart.Value:dd/MM/yyyy}).** Vui lòng chọn từ ngày hôm nay trở đi.",
+                        Mode = "LOCAL_DB",
+                        DraftLeaveRequest = null,
+                        SuggestedQuestions = new List<string>
+                        {
+                            $"Tôi muốn xin nghỉ ngày {DateTime.Today.AddDays(1):dd/MM/yyyy} lý do việc cá nhân",
+                            "Tôi còn mấy ngày nghỉ năm nay?",
+                            "Xem lịch sử đơn của tôi"
+                        },
+                        ActionLink = new AssistantActionDto { Label = "Mở Form tạo đơn chi tiết →", Url = "/employee/create-request" }
+                    };
+                }
+
+                // 0.3 Đã trích xuất được ngày hợp lệ -> Gọi LeaveRequestService để kiểm tra toàn bộ điều kiện
+                var calcDto = new CalculateLeaveDaysDto
+                {
+                    LeaveTypeId = 1, // Quỹ chung duy nhất
+                    UserId = context.UserId,
+                    StartDate = parsedStart.Value,
+                    EndDate = parsedEnd.Value,
+                    Session = session
+                };
+
+                var calcResult = await _leaveRequestService.CalculateDaysAsync(calcDto, null);
+
+                // Nếu vi phạm điều kiện nghiệp vụ
+                if (!calcResult.CanSubmit)
+                {
+                    var sbError = new StringBuilder();
+
+                    if (calcResult.IsOverlapping)
+                    {
+                        sbError.AppendLine("⚠️ **Trùng lịch nghỉ đã có:**");
+                        sbError.AppendLine(calcResult.ErrorMessage ?? "Bạn đã có một đơn nghỉ phép khác giao với khoảng thời gian này.");
+                        sbError.AppendLine("\nVui lòng kiểm tra lại danh sách đơn của bạn hoặc chọn khoảng thời gian khác.");
+                    }
+                    else if (calcResult.IsDailyQuotaExceeded)
+                    {
+                        sbError.AppendLine("⚠️ **Đã hết suất nghỉ phép:**");
+                        sbError.AppendLine(calcResult.ErrorMessage ?? "Ngày trong khoảng bạn chọn đã đạt tối đa 3/3 người nghỉ trên toàn công ty.");
+
+                        // Tìm ngày làm việc gần nhất tiếp theo còn trống (< 3 người)
+                        var nextAvailable = await FindNextAvailableWorkingDateAsync(parsedEnd.Value.AddDays(1), context.UserId);
+                        if (nextAvailable.HasValue)
+                        {
+                            sbError.AppendLine();
+                            sbError.AppendLine($"💡 **Gợi ý ngày trống:** Ngày **{nextAvailable.Value.Date:dd/MM/yyyy}** hiện mới có **{nextAvailable.Value.CurrentCount}/3** người nghỉ (còn suất). Bạn có muốn đăng ký ngày này không?");
+                        }
+                    }
+                    else if (calcResult.IsAnnualLimitExceeded || calcResult.IsOutOfBalance || calcResult.IsExceedingBalance)
+                    {
+                        sbError.AppendLine("⚠️ **Vượt quá quỹ ngày nghỉ:**");
+                        sbError.AppendLine(calcResult.ErrorMessage ?? "Số ngày xin nghỉ vượt quá hạn mức quỹ phép cho phép.");
+                        sbError.AppendLine($"\nQuỹ phép hiện tại của bạn còn **{context.AnnualRemainingDays:0.#}** ngày làm việc trong năm {context.TargetYear}.");
+                    }
+                    else if (calcResult.TotalWorkingDays <= 0)
+                    {
+                        var holidays = await _uow.Holidays.GetHolidaysInRangeAsync(parsedStart.Value.Date, parsedEnd.Value.Date);
+                        var holiday = holidays.FirstOrDefault();
+                        string? holidayName = holiday?.Name ?? calcResult.HolidaysEncountered.FirstOrDefault();
+                        bool isWeekend = parsedStart.Value.DayOfWeek == DayOfWeek.Saturday || parsedStart.Value.DayOfWeek == DayOfWeek.Sunday;
+
+                        sbError.AppendLine("⚠️ **Không thể tạo đơn nghỉ phép vào ngày không làm việc:**");
+
+                        if (!string.IsNullOrWhiteSpace(holidayName))
+                        {
+                            sbError.AppendLine($"Khoảng thời gian bạn chọn ({parsedStart.Value:dd/MM/yyyy}) trùng với ngày lễ **{holidayName}**.");
+                        }
+                        else if (isWeekend)
+                        {
+                            string dayName = parsedStart.Value.DayOfWeek == DayOfWeek.Saturday ? "Thứ 7" : "Chủ Nhật";
+                            sbError.AppendLine($"Ngày bạn chọn ({parsedStart.Value:dd/MM/yyyy}) rơi vào **{dayName}** (ngày nghỉ cuối tuần).");
+                        }
+                        else
+                        {
+                            sbError.AppendLine($"Khoảng thời gian bạn chọn ({parsedStart.Value:dd/MM/yyyy} - {parsedEnd.Value:dd/MM/yyyy}) không có ngày làm việc nào.");
+                        }
+
+                        // Tìm ngày làm việc hợp lệ gần nhất tiếp theo còn trống (< 3 người)
+                        var nextAvailable = await FindNextAvailableWorkingDateAsync(parsedEnd.Value.AddDays(1), context.UserId);
+                        if (nextAvailable.HasValue)
+                        {
+                            sbError.AppendLine();
+                            sbError.AppendLine($"💡 **Gợi ý ngày làm việc tiếp theo:** Ngày **{nextAvailable.Value.Date:dd/MM/yyyy}** hiện có **{nextAvailable.Value.CurrentCount}/3** người nghỉ (còn suất). Bạn có muốn đăng ký ngày này không?");
+                        }
+                    }
+                    else
+                    {
+                        sbError.AppendLine("⚠️ **Đơn xin nghỉ chưa hợp lệ:**");
+                        sbError.AppendLine(calcResult.ErrorMessage ?? calcResult.Message);
+                    }
+
+                    var suggestedQ = new List<string>
+                    {
+                        "Tôi còn mấy ngày nghỉ năm nay?",
+                        "30 ngày tới ngày nào đã kín 3/3?",
+                        "Xem lịch sử đơn của tôi"
+                    };
+
+                    return new ChatResponseDto
+                    {
+                        Reply = sbError.ToString().TrimEnd(),
+                        Mode = "LOCAL_DB",
+                        DraftLeaveRequest = null,
+                        SuggestedQuestions = suggestedQ,
+                        ActionLink = new AssistantActionDto { Label = "Mở Form tạo đơn chi tiết →", Url = "/employee/create-request" }
+                    };
+                }
+
+                // 0.4 Tất cả điều kiện đều HỢP LỆ (CanSubmit == true) -> Lập phiếu nháp DraftLeaveRequest
+                int maxConcurrent = await GetMaxConcurrentLeavesInRangeAsync(parsedStart.Value, parsedEnd.Value, context.UserId);
             decimal remAfter = Math.Max(0m, context.AnnualRemainingDays - calcResult.TotalWorkingDays);
 
             string sessionDesc = session == "Morning" ? "Buổi sáng (0.5 ngày)" :
@@ -447,30 +524,27 @@ public class LocalAssistantFallbackService : ILocalAssistantFallbackService
         }
 
         // ─────────────────────────────────────────────────────────────
-        // Mặc định: Không khớp từ khóa -> Hướng dẫn trợ lý
+        // Mặc định: Không khớp từ khóa -> Phản hồi phạm vi lịch sự
         // ─────────────────────────────────────────────────────────────
-        var fallbackSb = new StringBuilder();
-        fallbackSb.AppendLine($"Xin chào **{context.FullName}**! Tôi là Trợ lý HRM tra cứu trực tiếp dữ liệu thật từ Database.");
-        fallbackSb.AppendLine("Tôi có thể hỗ trợ bạn nhanh các câu hỏi sau:");
-        fallbackSb.AppendLine("• *\"Tôi muốn xin nghỉ ngày 30/11/2026 lý do việc gia đình\"*");
-        fallbackSb.AppendLine("• *\"Tôi còn mấy ngày nghỉ năm nay?\"*");
-        fallbackSb.AppendLine("• *\"Xem lịch sử đơn xin nghỉ của tôi\"*");
-        fallbackSb.AppendLine("• *\"Trong 30 ngày tới ngày nào đã kín 3/3 suất nghỉ?\"*");
-        fallbackSb.AppendLine("• *\"Các ngày lễ sắp tới trong năm?\"*");
-        fallbackSb.AppendLine("• *\"Quy định nghỉ phép của công ty là gì?\"*");
-        if (role == UserRoles.Manager || role == UserRoles.Admin || role == UserRoles.HR)
-        {
-            fallbackSb.AppendLine("• *\"Hôm nay có ai đang nghỉ?\"*");
-            fallbackSb.AppendLine("• *\"Có bao nhiêu đơn đang chờ duyệt?\"*");
-        }
-
         return new ChatResponseDto
         {
-            Reply = fallbackSb.ToString().TrimEnd(),
+            Reply = "Mình là Trợ lý HRM chuyên hỗ trợ tra cứu quỹ phép, lịch nghỉ và tạo đơn xin nghỉ phép nên chưa hỗ trợ nội dung ngoài công việc này. Bạn có thể chọn nhanh các gợi ý bên dưới nhé!",
             Mode = "LOCAL_DB",
+            DraftLeaveRequest = null,
             SuggestedQuestions = GetSuggestedQuestionsForRole(role)
         };
     }
+    catch (Exception)
+    {
+        return new ChatResponseDto
+        {
+            Reply = "Mình là Trợ lý HRM chuyên hỗ trợ tra cứu quỹ phép, lịch nghỉ và tạo đơn xin nghỉ phép. Bạn vui lòng thử lại hoặc chọn một trong các câu hỏi gợi ý bên dưới nhé!",
+            Mode = "LOCAL_DB",
+            DraftLeaveRequest = null,
+            SuggestedQuestions = GetSuggestedQuestionsForRole(context.Role)
+        };
+    }
+}
 
     // ─────────────────────────────────────────────────────────────
     // Helper Methods
@@ -665,5 +739,49 @@ public class LocalAssistantFallbackService : ILocalAssistantFallbackService
     private static bool ContainsAny(string text, params string[] phrases)
     {
         return phrases.Any(p => text.Contains(p, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool IsOffTopicQuery(string normalized)
+    {
+        return ContainsAny(normalized,
+            "an gi", "mon gi", "an trua", "an toi", "an sang", "uong gi",
+            "1 + 1", "1+1", "2 + 2", "2+2", "toan hoc", "giai toan",
+            "viet tho", "lam tho", "hat", "bai hat", "ca si",
+            "thoi tiet", "troi mua", "troi nang", "nhiet do",
+            "ke chuyen", "hai huoc", "truyen cuoi", "choi game",
+            "ban la ai", "ai tao ra ban", "ten gi", "may bay", "bong da", "the thao");
+    }
+
+    private static bool ContainsInvalidDatePattern(string userMessage)
+    {
+        var matches = Regex.Matches(userMessage, @"\b(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2,4}))?\b");
+        if (matches.Count == 0) return false;
+
+        foreach (Match m in matches)
+        {
+            var parts = m.Value.Split(new[] { '/', '.', '-' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 2)
+            {
+                if (int.TryParse(parts[0], out int d) && int.TryParse(parts[1], out int mo))
+                {
+                    if (mo < 1 || mo > 12 || d < 1 || d > 31) return true;
+                    // Thử kiểm tra tính hợp lệ trong năm hiện tại
+                    bool valid = DateTime.TryParseExact($"{d:D2}/{mo:D2}/{DateTime.Today.Year}", "dd/MM/yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
+                    if (!valid) return true;
+                }
+            }
+            else if (parts.Length == 3)
+            {
+                if (int.TryParse(parts[0], out int d) && int.TryParse(parts[1], out int mo) && int.TryParse(parts[2], out int y))
+                {
+                    if (y < 100) y += 2000;
+                    if (mo < 1 || mo > 12 || d < 1 || d > 31) return true;
+                    bool valid = DateTime.TryParseExact($"{d:D2}/{mo:D2}/{y:D4}", "dd/MM/yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
+                    if (!valid) return true;
+                }
+            }
+        }
+
+        return false;
     }
 }
