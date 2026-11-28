@@ -139,6 +139,10 @@ try
     builder.Services.AddScoped<INotificationSender, NotificationService>();
     builder.Services.AddScoped<IReportService, ReportService>();
     builder.Services.AddScoped<ILeaveBalanceService, LeaveBalanceService>();
+    builder.Services.AddScoped<IAssistantContextService, AssistantContextService>();
+    builder.Services.AddScoped<ILocalAssistantFallbackService, LocalAssistantFallbackService>();
+    builder.Services.AddScoped<IAssistantService, AssistantService>();
+    builder.Services.AddHttpClient();
     builder.Services.AddHostedService<ApiDemo.BackgroundServices.LeaveReminderBackgroundService>();
     builder.Services.AddHostedService<ApiDemo.BackgroundServices.AnnualLeaveResetBackgroundService>();
 

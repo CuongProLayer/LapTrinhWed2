@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
 import { ChangePasswordModal } from '../common/ChangePasswordModal';
+import { AssistantWidget } from '../common/AssistantWidget';
 
 export const MainLayout = () => {
   const { user } = useAuth();
@@ -18,6 +19,9 @@ export const MainLayout = () => {
           <Outlet />
         </main>
       </div>
+
+      {/* Trợ lý HRM tra cứu trực tiếp dữ liệu thật */}
+      <AssistantWidget />
 
       {/* Bắt buộc đổi mật khẩu ở lần đăng nhập đầu tiên hoặc khi vừa được Admin reset */}
       {mustChange && (
