@@ -32,9 +32,19 @@ public class NotificationResponseDto
     public int Id { get; set; }
     public int UserId { get; set; }
     public int? LeaveRequestId { get; set; }
+    public int? RelatedRequestId { get; set; }
+    public string? RedirectUrl { get; set; }
     public string Title { get; set; } = string.Empty;
     public string Message { get; set; } = string.Empty;
     public string Type { get; set; } = string.Empty;
     public bool IsRead { get; set; }
+    public DateTime? ReadAt { get; set; }
     public DateTime CreatedAt { get; set; }
+}
+
+public class MyNotificationsResponseDto
+{
+    public List<NotificationResponseDto> Items { get; set; } = new();
+    public int UnreadCount { get; set; }
+    public int TotalCount { get; set; }
 }

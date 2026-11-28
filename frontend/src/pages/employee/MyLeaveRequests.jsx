@@ -27,6 +27,9 @@ export const MyLeaveRequests = () => {
 
   useEffect(() => {
     fetchRequests();
+    const handleNotif = () => fetchRequests();
+    window.addEventListener('notification-received', handleNotif);
+    return () => window.removeEventListener('notification-received', handleNotif);
   }, [user, statusFilter, page]);
 
   const fetchRequests = async () => {

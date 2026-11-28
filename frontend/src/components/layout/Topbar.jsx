@@ -1,56 +1,118 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { signalRService } from '../../services/signalRService';
+import { notificationApi } from '../../api/notificationApi';
 import { ChangePasswordModal } from '../common/ChangePasswordModal';
-import { Bell, LogOut, CheckCircle2, AlertCircle, Clock, Check, KeyRound } from 'lucide-react';
+import {
+  Bell,
+  LogOut,
+  CheckCircle2,
+  AlertCircle,
+  Clock,
+  Check,
+  KeyRound,
+  FileText,
+  XCircle,
+  ExternalLink,
+} from 'lucide-react';
 import toast from 'react-hot-toast';
 
 export const Topbar = () => {
   const { user, logout } = useAuth();
-  const [notifications, setNotifications] = useState([
-    {
-      id: 1,
-      title: 'Chào mừng bạn',
-      message: 'Hệ thống Quản lý Ngày nghỉ Nhân sự đã sẵn sàng.',
-      timestamp: new Date().toISOString(),
-      isRead: false,
-    },
-  ]);
+  const navigate = useNavigate();
+  const [notifications, setNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showChangePassword, setShowChangePassword] = useState(false);
   const popoverRef = useRef(null);
+
+  // Tải danh sách thông báo từ Database
+  const fetchNotifications = async () => {
+    try {
+      const res = await notificationApi.getMyNotifications();
+      const data = res.data || res || {};
+      const items = data.items || [];
+      setNotifications(items);
+      setUnreadCount(data.unreadCount || 0);
+    } catch (err) {
+      console.warn('Lỗi khi tải thông báo:', err);
+    }
+  };
+
+  useEffect(() => {
+    if (user) {
+      fetchNotifications();
+    }
+  }, [user?.id]);
 
   // Lắng nghe SignalR Notifications Real-time
   useEffect(() => {
     const unsubscribe = signalRService.onNotificationReceived((data) => {
       const newNotif = {
-        id: Date.now(),
+        id: data.id || Date.now(),
+        userId: data.userId,
         title: data.title || 'Thông báo mới',
         message: data.message || '',
-        timestamp: data.timestamp || new Date().toISOString(),
+        type: data.type || 'NEW_REQUEST',
+        relatedRequestId: data.relatedRequestId || data.leaveRequestId,
+        redirectUrl: data.redirectUrl,
+        createdAt: data.createdAt || new Date().toISOString(),
         isRead: false,
       };
 
       setNotifications((prev) => [newNotif, ...prev]);
+      setUnreadCount((prev) => prev + 1);
 
+      // Hiển thị Toast popup góc màn hình tùy biến theo Type
       toast(
         (t) => (
-          <div className="flex items-start gap-3">
-            <div className="p-1.5 bg-blue-100 text-blue-600 rounded-lg">
-              <Bell className="w-4 h-4" />
+          <div
+            onClick={() => {
+              toast.dismiss(t.id);
+              if (newNotif.redirectUrl) navigate(newNotif.redirectUrl);
+            }}
+            className="flex items-start gap-3 cursor-pointer"
+          >
+            <div
+              className={`p-2 rounded-xl shrink-0 ${
+                newNotif.type === 'APPROVED'
+                  ? 'bg-emerald-100 text-emerald-600'
+                  : newNotif.type === 'REJECTED'
+                  ? 'bg-rose-100 text-rose-600'
+                  : newNotif.type === 'CANCELLED'
+                  ? 'bg-amber-100 text-amber-600'
+                  : 'bg-blue-100 text-blue-600'
+              }`}
+            >
+              {newNotif.type === 'APPROVED' ? (
+                <CheckCircle2 className="w-5 h-5" />
+              ) : newNotif.type === 'REJECTED' ? (
+                <AlertCircle className="w-5 h-5" />
+              ) : newNotif.type === 'CANCELLED' ? (
+                <XCircle className="w-5 h-5" />
+              ) : (
+                <Bell className="w-5 h-5" />
+              )}
             </div>
-            <div>
+            <div className="flex-1 min-w-0">
               <p className="text-xs font-bold text-slate-800">{newNotif.title}</p>
-              <p className="text-xs text-slate-500 mt-0.5">{newNotif.message}</p>
+              <p className="text-xs text-slate-600 mt-0.5 line-clamp-2">{newNotif.message}</p>
+              <p className="text-[10px] text-blue-600 font-semibold mt-1 flex items-center gap-1">
+                Bấm để xem chi tiết <ExternalLink className="w-2.5 h-2.5" />
+              </p>
             </div>
           </div>
         ),
-        { duration: 4000 }
+        { duration: 5000 }
       );
+
+      // Phát sự kiện toàn cục để các trang tự động reload dữ liệu bảng
+      window.dispatchEvent(new CustomEvent('notification-received', { detail: data }));
     });
 
     return () => unsubscribe();
-  }, []);
+  }, [navigate]);
 
   // Click outside to close notification popover
   useEffect(() => {
@@ -63,10 +125,57 @@ export const Topbar = () => {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const unreadCount = notifications.filter((n) => !n.isRead).length;
+  // Đọc tất cả thông báo
+  const handleMarkAllAsRead = async () => {
+    try {
+      await notificationApi.markAllAsRead();
+      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+      setUnreadCount(0);
+      toast.success('Đã đánh dấu tất cả thông báo là đã đọc.');
+    } catch (err) {
+      toast.error('Lỗi khi đánh dấu đã đọc.');
+    }
+  };
 
-  const markAllAsRead = () => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+  // Bấm vào 1 thông báo
+  const handleNotificationClick = async (n) => {
+    if (!n.isRead) {
+      try {
+        await notificationApi.markAsRead(n.id);
+        setNotifications((prev) =>
+          prev.map((item) => (item.id === n.id ? { ...item, isRead: true } : item))
+        );
+        setUnreadCount((prev) => Math.max(0, prev - 1));
+      } catch (err) {
+        console.warn('Lỗi khi đánh dấu thông báo đã đọc:', err);
+      }
+    }
+
+    setShowNotifications(false);
+
+    if (n.redirectUrl) {
+      navigate(n.redirectUrl);
+    }
+  };
+
+  // Format thời gian tương đối
+  const formatRelativeTime = (isoString) => {
+    if (!isoString) return '';
+    try {
+      const date = new Date(isoString);
+      const diffMs = Date.now() - date.getTime();
+      const diffSec = Math.floor(diffMs / 1000);
+      if (diffSec < 60) return 'Vừa xong';
+      const diffMin = Math.floor(diffSec / 60);
+      if (diffMin < 60) return `${diffMin} phút trước`;
+      const diffHours = Math.floor(diffMin / 60);
+      if (diffHours < 24) return `${diffHours} giờ trước`;
+      const diffDays = Math.floor(diffHours / 24);
+      if (diffDays < 7) return `${diffDays} ngày trước`;
+      return date.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' });
+    } catch {
+      return '';
+    }
   };
 
   return (
@@ -87,8 +196,8 @@ export const Topbar = () => {
           >
             <Bell className="w-5 h-5" />
             {unreadCount > 0 && (
-              <span className="absolute top-1.5 right-1.5 w-5 h-5 bg-rose-500 text-white text-[11px] font-bold rounded-full flex items-center justify-center ring-2 ring-white animate-pulse">
-                {unreadCount > 9 ? '9+' : unreadCount}
+              <span className="absolute top-1.5 right-1.5 min-w-[20px] h-5 px-1 bg-rose-500 text-white text-[11px] font-bold rounded-full flex items-center justify-center ring-2 ring-white animate-pulse">
+                {unreadCount > 99 ? '99+' : unreadCount}
               </span>
             )}
           </button>
@@ -100,14 +209,14 @@ export const Topbar = () => {
                 <div className="flex items-center gap-2">
                   <h4 className="font-semibold text-slate-800 text-sm">Thông báo</h4>
                   {unreadCount > 0 && (
-                    <span className="text-xs bg-blue-100 text-blue-700 font-medium px-2 py-0.5 rounded-full">
+                    <span className="text-xs bg-rose-100 text-rose-700 font-bold px-2 py-0.5 rounded-full">
                       {unreadCount} mới
                     </span>
                   )}
                 </div>
                 {unreadCount > 0 && (
                   <button
-                    onClick={markAllAsRead}
+                    onClick={handleMarkAllAsRead}
                     className="text-xs text-blue-600 hover:text-blue-800 font-medium flex items-center gap-1 cursor-pointer"
                   >
                     <Check className="w-3.5 h-3.5" />
@@ -116,44 +225,70 @@ export const Topbar = () => {
                 )}
               </div>
 
-              <div className="max-h-72 overflow-y-auto divide-y divide-slate-50">
+              <div className="max-h-80 overflow-y-auto divide-y divide-slate-50">
                 {notifications.length === 0 ? (
-                  <div className="py-8 text-center text-slate-400 text-sm">
-                    Không có thông báo nào
+                  <div className="py-10 text-center text-slate-400 text-sm flex flex-col items-center gap-2">
+                    <Bell className="w-8 h-8 text-slate-300 stroke-[1.5]" />
+                    <p>Chưa có thông báo nào</p>
                   </div>
                 ) : (
                   notifications.map((n) => (
                     <div
                       key={n.id}
-                      onClick={() =>
-                        setNotifications((prev) =>
-                          prev.map((item) =>
-                            item.id === n.id ? { ...item, isRead: true } : item
-                          )
-                        )
-                      }
-                      className={`p-3.5 hover:bg-slate-50/80 transition-colors cursor-pointer ${
+                      onClick={() => handleNotificationClick(n)}
+                      className={`p-3.5 hover:bg-slate-50/90 transition-colors cursor-pointer relative ${
                         !n.isRead ? 'bg-blue-50/40' : ''
                       }`}
                     >
-                      <div className="flex items-start gap-2.5">
-                        <div className="mt-0.5 text-blue-600 shrink-0">
-                          <CheckCircle2 className="w-4 h-4" />
+                      <div className="flex items-start gap-3">
+                        <div
+                          className={`mt-0.5 p-1.5 rounded-lg shrink-0 ${
+                            n.type === 'APPROVED'
+                              ? 'bg-emerald-100 text-emerald-600'
+                              : n.type === 'REJECTED'
+                              ? 'bg-rose-100 text-rose-600'
+                              : n.type === 'CANCELLED'
+                              ? 'bg-amber-100 text-amber-600'
+                              : 'bg-blue-100 text-blue-600'
+                          }`}
+                        >
+                          {n.type === 'APPROVED' ? (
+                            <CheckCircle2 className="w-4 h-4" />
+                          ) : n.type === 'REJECTED' ? (
+                            <AlertCircle className="w-4 h-4" />
+                          ) : n.type === 'CANCELLED' ? (
+                            <XCircle className="w-4 h-4" />
+                          ) : (
+                            <FileText className="w-4 h-4" />
+                          )}
                         </div>
                         <div className="flex-1 min-w-0">
-                          <p className="text-xs font-semibold text-slate-800 truncate">
-                            {n.title}
-                          </p>
-                          <p className="text-xs text-slate-500 mt-0.5 line-clamp-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <p
+                              className={`text-xs font-bold truncate ${
+                                !n.isRead ? 'text-blue-950 font-extrabold' : 'text-slate-800'
+                              }`}
+                            >
+                              {n.title}
+                            </p>
+                            {!n.isRead && (
+                              <span className="w-2 h-2 rounded-full bg-blue-600 shrink-0"></span>
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-600 mt-0.5 line-clamp-2 leading-relaxed">
                             {n.message}
                           </p>
-                          <p className="text-[10px] text-slate-400 mt-1 flex items-center gap-1">
-                            <Clock className="w-3 h-3" />
-                            {new Date(n.timestamp).toLocaleTimeString([], {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
-                          </p>
+                          <div className="flex items-center justify-between mt-1.5">
+                            <span className="text-[10px] text-slate-400 flex items-center gap-1">
+                              <Clock className="w-3 h-3" />
+                              {formatRelativeTime(n.createdAt)}
+                            </span>
+                            {n.redirectUrl && (
+                              <span className="text-[10px] text-blue-600 font-semibold flex items-center gap-0.5 hover:underline">
+                                Xem ngay <ExternalLink className="w-2.5 h-2.5" />
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
                     </div>

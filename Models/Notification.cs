@@ -29,6 +29,17 @@ namespace ApiDemo.Models
         [ForeignKey(nameof(LeaveRequestId))]
         public LeaveRequest? LeaveRequest { get; set; }
 
+        /// <summary>
+        /// ID của LeaveRequest liên quan (tương thích các chuẩn DTO mới).
+        /// </summary>
+        public int? RelatedRequestId { get; set; }
+
+        /// <summary>
+        /// Đường dẫn Frontend để bấm vào đi thẳng tới trang cần xử lý.
+        /// </summary>
+        [StringLength(255, ErrorMessage = "Đường dẫn không được vượt quá 255 ký tự.")]
+        public string? RedirectUrl { get; set; }
+
         [Required(ErrorMessage = "Tiêu đề không được để trống.")]
         [StringLength(200, ErrorMessage = "Tiêu đề không được vượt quá 200 ký tự.")]
         public string Title { get; set; } = string.Empty;

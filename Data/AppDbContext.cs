@@ -203,6 +203,9 @@ public class AppDbContext : DbContext
             entity.Property(n => n.Type)
                   .HasMaxLength(50);
 
+            entity.Property(n => n.RedirectUrl)
+                  .HasMaxLength(255);
+
             // Notification → User
             // Dùng ClientSetNull thay vì Cascade để tránh lỗi multiple cascade paths
             // (vì LeaveRequests cũng đã cascade từ Users)

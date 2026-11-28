@@ -11,12 +11,12 @@ namespace ApiDemo.Services;
 public class LeaveRequestService : ILeaveRequestService
 {
     private readonly IUnitOfWork _uow;
-    private readonly INotificationSender _notificationSender;
+    private readonly INotificationService _notificationService;
 
-    public LeaveRequestService(IUnitOfWork uow, INotificationSender notificationSender)
+    public LeaveRequestService(IUnitOfWork uow, INotificationService notificationService)
     {
         _uow = uow;
-        _notificationSender = notificationSender;
+        _notificationService = notificationService;
     }
 
     /// <summary>
@@ -378,45 +378,40 @@ public class LeaveRequestService : ILeaveRequestService
 
             await _uow.LeaveRequests.AddAsync(leaveRequest);
             await _uow.SaveChangesAsync();
-
-            // Gửi Notification cho Employee
-            var employeeNotif = new Notification
-            {
-                UserId = user.Id,
-                LeaveRequestId = leaveRequest.Id,
-                Title = "Đơn nghỉ phép đang chờ duyệt",
-                Message = $"Đơn xin nghỉ từ {dto.StartDate:dd/MM/yyyy} đến {dto.EndDate:dd/MM/yyyy} ({calcResult.TotalWorkingDays:0.#} ngày) đã được gửi thành công.",
-                Type = "LeavePending",
-                IsRead = false,
-                CreatedAt = DateTime.Now
-            };
-            _uow.Context.Notifications.Add(employeeNotif);
-
-            // Gửi Notification cho Trưởng phòng / HR
-            var deptManagerId = user.DepartmentNav?.ManagerId;
-            if (deptManagerId.HasValue && deptManagerId.Value != user.Id)
-            {
-                var managerNotif = new Notification
-                {
-                    UserId = deptManagerId.Value,
-                    LeaveRequestId = leaveRequest.Id,
-                    Title = "Đơn nghỉ phép mới cần phê duyệt",
-                    Message = $"Nhân viên {user.FullName} ({user.Department}) đã gửi đơn nghỉ phép {calcResult.TotalWorkingDays:0.#} ngày cần bạn duyệt.",
-                    Type = "LeavePendingApproval",
-                    IsRead = false,
-                    CreatedAt = DateTime.Now
-                };
-                _uow.Context.Notifications.Add(managerNotif);
-            }
-
             await _uow.CommitAsync();
 
-            // Gửi Real-time SignalR Notification
-            if (deptManagerId.HasValue && deptManagerId.Value != user.Id)
+            // Tìm toàn bộ UserId cần nhận thông báo:
+            // Tất cả tài khoản đang hoạt động có Role Admin hoặc HR, cộng thêm ManagerId phòng ban (loại trừ chính người tạo đơn)
+            var adminAndHrIds = await _uow.Context.Users
+                .Where(u => u.IsActive && (u.Role == UserRoles.Admin || u.Role == UserRoles.HR) && u.Id != user.Id)
+                .Select(u => u.Id)
+                .ToListAsync();
+
+            var deptManagerId = user.DepartmentNav?.ManagerId;
+            if (deptManagerId.HasValue && deptManagerId.Value != user.Id && !adminAndHrIds.Contains(deptManagerId.Value))
             {
-                await _notificationSender.SendToUserAsync(deptManagerId.Value, "Đơn nghỉ phép mới cần phê duyệt", $"Nhân viên {user.FullName} ({user.Department}) đã gửi đơn nghỉ phép {calcResult.TotalWorkingDays:0.#} ngày cần bạn duyệt.", new { requestId = leaveRequest.Id });
+                adminAndHrIds.Add(deptManagerId.Value);
             }
-            await _notificationSender.SendToRoleAsync(UserRoles.HR, "Đơn nghỉ phép mới", $"Nhân viên {user.FullName} ({user.Department}) đã nộp đơn nghỉ phép {calcResult.TotalWorkingDays:0.#} ngày.", new { requestId = leaveRequest.Id });
+
+            // 1. Gửi thông báo Real-time + Lưu DB cho Admin/HR/Manager
+            await _notificationService.SendToUsersAsync(
+                adminAndHrIds,
+                "Yêu cầu nghỉ phép mới",
+                $"{user.FullName} ({user.Department}) vừa gửi đơn xin {leaveType.Name} ({calcResult.TotalWorkingDays:0.#} ngày: {dto.StartDate:dd/MM/yyyy} - {dto.EndDate:dd/MM/yyyy}).",
+                "NEW_REQUEST",
+                leaveRequest.Id,
+                "/manager/approvals"
+            );
+
+            // 2. Gửi thông báo Real-time + Lưu DB cho chính Employee tạo đơn
+            await _notificationService.SendToUsersAsync(
+                new[] { user.Id },
+                "Đơn nghỉ phép đang chờ duyệt",
+                $"Đơn xin nghỉ {leaveType.Name} từ {dto.StartDate:dd/MM/yyyy} đến {dto.EndDate:dd/MM/yyyy} ({calcResult.TotalWorkingDays:0.#} ngày) đã được gửi thành công.",
+                "NEW_REQUEST",
+                leaveRequest.Id,
+                "/employee/my-requests"
+            );
 
             var loadedRequest = await _uow.LeaveRequests.GetByIdAsync(leaveRequest.Id);
             return MapToResponseDto(loadedRequest ?? leaveRequest);
@@ -477,22 +472,20 @@ public class LeaveRequestService : ILeaveRequestService
                 await _uow.Users.UpdateAsync(user);
             }
 
-            // Tạo bản ghi Notification
-            var notif = new Notification
-            {
-                UserId = request.UserId,
-                LeaveRequestId = request.Id,
-                Title = "Đơn nghỉ phép đã được duyệt",
-                Message = $"Đơn xin nghỉ ({request.StartDate:dd/MM/yyyy} - {request.EndDate:dd/MM/yyyy}) của bạn đã được phê duyệt.",
-                Type = "LeaveApproved",
-                IsRead = false,
-                CreatedAt = DateTime.Now
-            };
-            _uow.Context.Notifications.Add(notif);
-
             await _uow.CommitAsync();
 
-            await _notificationSender.SendToUserAsync(request.UserId, "Đơn nghỉ phép đã được duyệt", $"Đơn xin nghỉ ({request.StartDate:dd/MM/yyyy} - {request.EndDate:dd/MM/yyyy}) của bạn đã được phê duyệt.", new { requestId = request.Id, status = "Approved" });
+            var reviewer = await _uow.Users.GetByIdAsync(reviewerId);
+            var leaveType = await _uow.Context.LeaveTypes.FindAsync(request.LeaveTypeId);
+
+            // Gửi thông báo Real-time + Lưu DB cho nhân viên
+            await _notificationService.SendToUsersAsync(
+                new[] { request.UserId },
+                "Đơn nghỉ phép đã được phê duyệt",
+                $"Đơn {leaveType?.Name ?? "nghỉ phép"} ({request.StartDate:dd/MM/yyyy} - {request.EndDate:dd/MM/yyyy}) của bạn đã được {reviewer?.FullName ?? "Quản lý"} phê duyệt.",
+                "APPROVED",
+                request.Id,
+                "/employee/my-requests"
+            );
 
             var updated = await _uow.LeaveRequests.GetByIdAsync(request.Id);
             return MapToResponseDto(updated ?? request);
@@ -548,22 +541,20 @@ public class LeaveRequestService : ILeaveRequestService
                 _uow.LeaveBalances.Update(balance);
             }
 
-            // Tạo bản ghi Notification
-            var notif = new Notification
-            {
-                UserId = request.UserId,
-                LeaveRequestId = request.Id,
-                Title = "Đơn nghỉ phép bị từ chối",
-                Message = $"Đơn xin nghỉ ({request.StartDate:dd/MM/yyyy} - {request.EndDate:dd/MM/yyyy}) đã bị từ chối. Lý do: {reviewNote.Trim()}",
-                Type = "LeaveRejected",
-                IsRead = false,
-                CreatedAt = DateTime.Now
-            };
-            _uow.Context.Notifications.Add(notif);
-
             await _uow.CommitAsync();
 
-            await _notificationSender.SendToUserAsync(request.UserId, "Đơn nghỉ phép bị từ chối", $"Đơn xin nghỉ ({request.StartDate:dd/MM/yyyy} - {request.EndDate:dd/MM/yyyy}) đã bị từ chối. Lý do: {reviewNote.Trim()}", new { requestId = request.Id, status = "Rejected" });
+            var reviewer = await _uow.Users.GetByIdAsync(reviewerId);
+            var leaveType = await _uow.Context.LeaveTypes.FindAsync(request.LeaveTypeId);
+
+            // Gửi thông báo Real-time + Lưu DB cho nhân viên
+            await _notificationService.SendToUsersAsync(
+                new[] { request.UserId },
+                "Đơn nghỉ phép bị từ chối",
+                $"Đơn {leaveType?.Name ?? "nghỉ phép"} ({request.StartDate:dd/MM/yyyy} - {request.EndDate:dd/MM/yyyy}) của bạn đã bị {reviewer?.FullName ?? "Quản lý"} từ chối. Lý do: {reviewNote.Trim()}",
+                "REJECTED",
+                request.Id,
+                "/employee/my-requests"
+            );
 
             var updated = await _uow.LeaveRequests.GetByIdAsync(request.Id);
             return MapToResponseDto(updated ?? request);
@@ -618,21 +609,40 @@ public class LeaveRequestService : ILeaveRequestService
                 _uow.LeaveBalances.Update(balance);
             }
 
-            var notif = new Notification
-            {
-                UserId = request.UserId,
-                LeaveRequestId = request.Id,
-                Title = "Đơn nghỉ phép đã được hủy",
-                Message = $"Bạn đã hủy thành công đơn xin nghỉ ({request.StartDate:dd/MM/yyyy} - {request.EndDate:dd/MM/yyyy}).",
-                Type = "LeaveCancelled",
-                IsRead = false,
-                CreatedAt = DateTime.Now
-            };
-            _uow.Context.Notifications.Add(notif);
-
             await _uow.CommitAsync();
 
-            await _notificationSender.SendToUserAsync(request.UserId, "Đơn nghỉ phép đã được hủy", $"Bạn đã hủy thành công đơn xin nghỉ ({request.StartDate:dd/MM/yyyy} - {request.EndDate:dd/MM/yyyy}).", new { requestId = request.Id, status = "Cancelled" });
+            var leaveType = await _uow.Context.LeaveTypes.FindAsync(request.LeaveTypeId);
+            var user = await _uow.Users.GetByIdAsync(request.UserId);
+
+            // Gửi xác nhận cho chính Employee
+            await _notificationService.SendToUsersAsync(
+                new[] { request.UserId },
+                "Đơn nghỉ phép đã được hủy",
+                $"Bạn đã hủy thành công đơn xin nghỉ {leaveType?.Name ?? "nghỉ phép"} ({request.StartDate:dd/MM/yyyy} - {request.EndDate:dd/MM/yyyy}).",
+                "CANCELLED",
+                request.Id,
+                "/employee/my-requests"
+            );
+
+            // Gửi thông báo cho Manager và HR/Admin
+            var managerAndHrIds = await _uow.Context.Users
+                .Where(u => u.IsActive && (u.Role == UserRoles.Admin || u.Role == UserRoles.HR) && u.Id != request.UserId)
+                .Select(u => u.Id)
+                .ToListAsync();
+
+            if (user?.DepartmentNav?.ManagerId.HasValue == true && !managerAndHrIds.Contains(user.DepartmentNav.ManagerId.Value))
+            {
+                managerAndHrIds.Add(user.DepartmentNav.ManagerId.Value);
+            }
+
+            await _notificationService.SendToUsersAsync(
+                managerAndHrIds,
+                "Đơn nghỉ phép đã bị hủy",
+                $"Nhân viên {user?.FullName ?? "Nhân viên"} đã hủy đơn {leaveType?.Name ?? "nghỉ phép"} ({request.StartDate:dd/MM/yyyy} - {request.EndDate:dd/MM/yyyy}).",
+                "CANCELLED",
+                request.Id,
+                "/manager/approvals"
+            );
 
             var updated = await _uow.LeaveRequests.GetByIdAsync(request.Id);
             return MapToResponseDto(updated ?? request);

@@ -26,6 +26,9 @@ export const PendingApprovals = () => {
 
   useEffect(() => {
     fetchRequests();
+    const handleNotif = () => fetchRequests();
+    window.addEventListener('notification-received', handleNotif);
+    return () => window.removeEventListener('notification-received', handleNotif);
   }, [statusFilter]);
 
   const fetchRequests = async () => {

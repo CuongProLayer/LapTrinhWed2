@@ -135,7 +135,8 @@ try
     builder.Services.AddScoped<IUserService, UserService>();
     builder.Services.AddScoped<ILeaveRequestService, LeaveRequestService>();
     builder.Services.AddScoped<IFileService, FileService>();
-    builder.Services.AddScoped<INotificationSender, NotificationSender>();
+    builder.Services.AddScoped<INotificationService, NotificationService>();
+    builder.Services.AddScoped<INotificationSender, NotificationService>();
     builder.Services.AddScoped<IReportService, ReportService>();
     builder.Services.AddHostedService<ApiDemo.BackgroundServices.LeaveReminderBackgroundService>();
 
@@ -212,6 +213,21 @@ try
             RoleClaimType = ClaimTypes.Role,
             ClockSkew = TimeSpan.FromMinutes(1)
         };
+
+        options.Events = new JwtBearerEvents
+        {
+            OnMessageReceived = context =>
+            {
+                var accessToken = context.Request.Query["access_token"];
+                var path = context.HttpContext.Request.Path;
+                if (!string.IsNullOrEmpty(accessToken) &&
+                    (path.StartsWithSegments("/hubs/notifications") || path.StartsWithSegments("/hubs/notification")))
+                {
+                    context.Token = accessToken;
+                }
+                return Task.CompletedTask;
+            }
+        };
     });
 
     // ========================================
@@ -249,6 +265,7 @@ try
     app.UseAuthorization();
 
     app.MapControllers();
+    app.MapHub<ApiDemo.Hubs.NotificationHub>("/hubs/notifications");
     app.MapHub<ApiDemo.Hubs.NotificationHub>("/hubs/notification");
 
     app.Run();

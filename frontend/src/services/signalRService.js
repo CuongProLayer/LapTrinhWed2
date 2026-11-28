@@ -11,7 +11,7 @@ class SignalRService {
       return;
     }
 
-    const HUB_URL = import.meta.env.VITE_HUB_URL || 'http://localhost:5136/hubs/notification';
+    const HUB_URL = import.meta.env.VITE_HUB_URL || 'http://localhost:5136/hubs/notifications';
 
     this.connection = new signalR.HubConnectionBuilder()
       .withUrl(HUB_URL, {
