@@ -18,6 +18,15 @@ public class UsersController : ControllerBase
         _userService = userService;
     }
 
+    private int GetCurrentUserId()
+    {
+        var idClaim = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+                   ?? User.FindFirst("sub")?.Value
+                   ?? User.FindFirst("id")?.Value;
+        int.TryParse(idClaim, out var userId);
+        return userId;
+    }
+
     /// <summary>Lấy danh sách người dùng có phân trang và bộ lọc.</summary>
     [HttpGet]
     public async Task<ActionResult<PagedResult<UserResponseDto>>> GetAll([FromQuery] UserQueryParameters queryParams)
@@ -58,16 +67,34 @@ public class UsersController : ControllerBase
         return Ok(ApiResponse<UserResponseDto>.SuccessResult(user, "Cập nhật tài khoản nhân sự thành công."));
     }
 
-    /// <summary>Xóa người dùng (Chỉ Admin có quyền).</summary>
+    /// <summary>Vô hiệu hóa (Xóa mềm) người dùng (Chỉ Admin có quyền).</summary>
     [Authorize(Roles = "Admin")]
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> Delete(int id)
     {
+        var currentUserId = GetCurrentUserId();
+        if (currentUserId > 0 && currentUserId == id)
+        {
+            return BadRequest(ApiResponseFactory.Failure("Bạn không thể tự vô hiệu hóa tài khoản của chính mình."));
+        }
+
         var deleted = await _userService.DeleteAsync(id);
         if (!deleted)
             return NotFound(ApiResponseFactory.Failure($"Không tìm thấy người dùng có Id = {id}."));
 
-        return Ok(ApiResponseFactory.Success("Xóa người dùng thành công."));
+        return Ok(ApiResponseFactory.Success("Vô hiệu hóa người dùng thành công."));
+    }
+
+    /// <summary>Khôi phục tài khoản người dùng đã bị vô hiệu hóa (Admin / HR).</summary>
+    [Authorize(Roles = "Admin,HR")]
+    [HttpPatch("{id:int}/restore")]
+    public async Task<IActionResult> Restore(int id)
+    {
+        var restored = await _userService.RestoreAsync(id);
+        if (!restored)
+            return NotFound(ApiResponseFactory.Failure($"Không tìm thấy người dùng có Id = {id}."));
+
+        return Ok(ApiResponseFactory.Success("Khôi phục tài khoản người dùng thành công."));
     }
 
     /// <summary>Admin/HR cấp lại mật khẩu cho nhân sự.</summary>
@@ -75,10 +102,7 @@ public class UsersController : ControllerBase
     [HttpPost("{id:int}/reset-password")]
     public async Task<IActionResult> ResetPassword(int id, [FromBody] AdminResetPasswordDto dto)
     {
-        var idClaim = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
-                   ?? User.FindFirst("sub")?.Value;
-        int.TryParse(idClaim, out var currentAdminId);
-
+        var currentAdminId = GetCurrentUserId();
         await _userService.ResetPasswordAsync(id, dto, currentAdminId);
         return Ok(ApiResponseFactory.Success("Cấp lại mật khẩu thành công. Nhân sự cần đăng nhập lại với mật khẩu mới."));
     }

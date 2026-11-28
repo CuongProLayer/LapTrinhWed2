@@ -3,6 +3,7 @@ using ApiDemo.DTOs;
 using ApiDemo.DTOs.Common;
 using ApiDemo.DTOs.Departments;
 using ApiDemo.Models;
+using ApiDemo.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -15,8 +16,13 @@ namespace APIdemo.Controllers;
 public class DepartmentsController : ControllerBase
 {
     private readonly AppDbContext _db;
+    private readonly IAuditLogService _auditLogService;
 
-    public DepartmentsController(AppDbContext db) => _db = db;
+    public DepartmentsController(AppDbContext db, IAuditLogService auditLogService)
+    {
+        _db = db;
+        _auditLogService = auditLogService;
+    }
 
     private static DepartmentResponseDto MapToDto(Department dept, string? managerName = null, int totalMembers = 0) => new()
     {
@@ -142,7 +148,7 @@ public class DepartmentsController : ControllerBase
         return Ok(ApiResponse<DepartmentResponseDto>.SuccessResult(MapToDto(dept), "Cập nhật phòng ban thành công."));
     }
 
-    /// <summary>Xóa phòng ban (Admin / HR).</summary>
+    /// <summary>Vô hiệu hóa (Xóa mềm) phòng ban (Admin / HR).</summary>
     [Authorize(Roles = "Admin,HR")]
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> Delete(int id)
@@ -151,10 +157,39 @@ public class DepartmentsController : ControllerBase
         if (dept is null) return NotFound(ApiResponseFactory.Failure($"Không tìm thấy phòng ban có Id = {id}."));
 
         if (dept.Users.Any(u => u.IsActive))
-            return Conflict(ApiResponseFactory.Failure("Không thể xóa phòng ban vẫn còn nhân viên đang hoạt động. Hãy điều chuyển nhân viên sang phòng ban khác trước."));
+            return BadRequest(ApiResponseFactory.Failure("Không thể vô hiệu hóa phòng ban khi vẫn còn nhân sự đang hoạt động. Vui lòng chuyển công tác các nhân sự này trước."));
 
-        _db.Departments.Remove(dept);
+        dept.IsActive = false;
+        dept.DeletedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
-        return Ok(ApiResponseFactory.Success("Xóa phòng ban thành công."));
+
+        await _auditLogService.LogAsync(
+            "DEACTIVATE_DEPARTMENT",
+            "Department",
+            dept.Id,
+            $"Vô hiệu hóa phòng ban: {dept.Name} ({dept.Code})");
+
+        return Ok(ApiResponseFactory.Success("Vô hiệu hóa phòng ban thành công."));
+    }
+
+    /// <summary>Khôi phục phòng ban đã bị vô hiệu hóa (Admin / HR).</summary>
+    [Authorize(Roles = "Admin,HR")]
+    [HttpPatch("{id:int}/restore")]
+    public async Task<IActionResult> Restore(int id)
+    {
+        var dept = await _db.Departments.FindAsync(id);
+        if (dept is null) return NotFound(ApiResponseFactory.Failure($"Không tìm thấy phòng ban có Id = {id}."));
+
+        dept.IsActive = true;
+        dept.DeletedAt = null;
+        await _db.SaveChangesAsync();
+
+        await _auditLogService.LogAsync(
+            "RESTORE_DEPARTMENT",
+            "Department",
+            dept.Id,
+            $"Khôi phục phòng ban: {dept.Name} ({dept.Code})");
+
+        return Ok(ApiResponse<DepartmentResponseDto>.SuccessResult(MapToDto(dept), "Khôi phục phòng ban thành công."));
     }
 }

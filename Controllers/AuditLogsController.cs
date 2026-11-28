@@ -5,9 +5,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace APIdemo.Controllers
 {
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Admin,HR")]
     [ApiController]
     [Route("api/[controller]")]
+    [Route("api/audit-logs")]
     public class AuditLogsController : ControllerBase
     {
         private readonly AppDbContext _db;
@@ -15,77 +16,84 @@ namespace APIdemo.Controllers
         public AuditLogsController(AppDbContext db) => _db = db;
 
         /// <summary>
-        /// Lấy danh sách audit log (Admin only).
-        /// Hỗ trợ lọc theo entity, action, người thực hiện, khoảng thời gian.
+        /// Lấy danh sách audit log hệ thống (Admin và HR).
+        /// Hỗ trợ lọc theo action, searchTerm (ActorName, Details, EntityName), khoảng thời gian và phân trang.
         /// </summary>
         [HttpGet]
         public async Task<IActionResult> GetAll(
-            [FromQuery] string? entityName,
-            [FromQuery] int? entityId,
             [FromQuery] string? action,
-            [FromQuery] int? performedByUserId,
-            [FromQuery] DateTime? from,
-            [FromQuery] DateTime? to,
-            [FromQuery] int page = 1,
+            [FromQuery] string? searchTerm,
+            [FromQuery] DateTime? fromDate,
+            [FromQuery] DateTime? toDate,
+            [FromQuery] int pageNumber = 1,
             [FromQuery] int pageSize = 20)
         {
-            if (page < 1) page = 1;
+            if (pageNumber < 1) pageNumber = 1;
             if (pageSize < 1 || pageSize > 100) pageSize = 20;
 
             var query = _db.AuditLogs
                 .Include(a => a.PerformedByUser)
                 .AsQueryable();
 
-            if (!string.IsNullOrWhiteSpace(entityName))
-                query = query.Where(a => a.EntityName == entityName);
-
-            if (entityId.HasValue)
-                query = query.Where(a => a.EntityId == entityId.Value);
-
             if (!string.IsNullOrWhiteSpace(action))
-                query = query.Where(a => a.Action == action);
+            {
+                var trimmedAction = action.Trim();
+                query = query.Where(a => a.Action == trimmedAction);
+            }
 
-            if (performedByUserId.HasValue)
-                query = query.Where(a => a.PerformedByUserId == performedByUserId.Value);
+            if (!string.IsNullOrWhiteSpace(searchTerm))
+            {
+                var term = searchTerm.Trim();
+                query = query.Where(a =>
+                    (a.ActorName != null && a.ActorName.Contains(term)) ||
+                    (a.Details != null && a.Details.Contains(term)) ||
+                    (a.EntityName != null && a.EntityName.Contains(term)) ||
+                    (a.Action != null && a.Action.Contains(term)) ||
+                    (a.IpAddress != null && a.IpAddress.Contains(term)));
+            }
 
-            if (from.HasValue)
-                query = query.Where(a => a.CreatedAt >= from.Value);
+            if (fromDate.HasValue)
+            {
+                var from = fromDate.Value.Date;
+                query = query.Where(a => a.CreatedAt >= from);
+            }
 
-            if (to.HasValue)
-                query = query.Where(a => a.CreatedAt <= to.Value.AddDays(1));
+            if (toDate.HasValue)
+            {
+                var to = toDate.Value.Date.AddDays(1);
+                query = query.Where(a => a.CreatedAt < to);
+            }
 
             var total = await query.CountAsync();
 
             var items = await query
                 .OrderByDescending(a => a.CreatedAt)
-                .Skip((page - 1) * pageSize)
+                .Skip((pageNumber - 1) * pageSize)
                 .Take(pageSize)
                 .Select(a => new
                 {
                     a.Id,
+                    a.ActorUserId,
+                    ActorName = a.ActorName ?? (a.PerformedByUser != null ? a.PerformedByUser.FullName : "Hệ thống"),
+                    ActorRole = a.ActorRole ?? (a.PerformedByUser != null ? a.PerformedByUser.Role : "System"),
+                    a.Action,
                     a.EntityName,
                     a.EntityId,
-                    a.Action,
+                    Details = a.Details ?? a.Note ?? string.Empty,
                     a.OldValue,
                     a.NewValue,
-                    a.Note,
                     a.IpAddress,
-                    a.CreatedAt,
-                    PerformedBy = a.PerformedByUser == null ? null : new
-                    {
-                        a.PerformedByUser.Id,
-                        a.PerformedByUser.FullName
-                    }
+                    a.CreatedAt
                 })
                 .ToListAsync();
 
             return Ok(new
             {
-                Page = page,
-                PageSize = pageSize,
-                TotalCount = total,
-                TotalPages = (int)Math.Ceiling((double)total / pageSize),
-                Items = items
+                items,
+                totalCount = total,
+                pageNumber,
+                pageSize,
+                totalPages = (int)Math.Ceiling((double)total / pageSize)
             });
         }
 
@@ -99,34 +107,21 @@ namespace APIdemo.Controllers
 
             if (log is null) return NotFound(new { message = $"Không tìm thấy audit log có Id = {id}." });
 
-            return Ok(log);
-        }
-
-        /// <summary>Lấy toàn bộ lịch sử thay đổi của một đơn nghỉ phép.</summary>
-        [HttpGet("leave-request/{leaveRequestId:int}")]
-        public async Task<IActionResult> GetByLeaveRequest(int leaveRequestId)
-        {
-            var logs = await _db.AuditLogs
-                .Include(a => a.PerformedByUser)
-                .Where(a => a.EntityName == "LeaveRequest" && a.EntityId == leaveRequestId)
-                .OrderBy(a => a.CreatedAt)
-                .Select(a => new
-                {
-                    a.Id,
-                    a.Action,
-                    a.OldValue,
-                    a.NewValue,
-                    a.Note,
-                    a.CreatedAt,
-                    PerformedBy = a.PerformedByUser == null ? null : new
-                    {
-                        a.PerformedByUser.Id,
-                        a.PerformedByUser.FullName
-                    }
-                })
-                .ToListAsync();
-
-            return Ok(logs);
+            return Ok(new
+            {
+                log.Id,
+                log.ActorUserId,
+                ActorName = log.ActorName ?? (log.PerformedByUser != null ? log.PerformedByUser.FullName : "Hệ thống"),
+                ActorRole = log.ActorRole ?? (log.PerformedByUser != null ? log.PerformedByUser.Role : "System"),
+                log.Action,
+                log.EntityName,
+                log.EntityId,
+                Details = log.Details ?? log.Note ?? string.Empty,
+                log.OldValue,
+                log.NewValue,
+                log.IpAddress,
+                log.CreatedAt
+            });
         }
     }
 }

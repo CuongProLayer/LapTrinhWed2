@@ -13,11 +13,16 @@ public class UserService : IUserService
 {
     private readonly IUnitOfWork _uow;
     private readonly INotificationSender _notificationSender;
+    private readonly IAuditLogService _auditLogService;
 
-    public UserService(IUnitOfWork uow, INotificationSender notificationSender)
+    public UserService(
+        IUnitOfWork uow,
+        INotificationSender notificationSender,
+        IAuditLogService auditLogService)
     {
         _uow = uow;
         _notificationSender = notificationSender;
+        _auditLogService = auditLogService;
     }
 
     public async Task<PagedResult<UserResponseDto>> GetAllAsync(UserQueryParameters queryParams)
@@ -122,6 +127,13 @@ public class UserService : IUserService
         }
 
         await _uow.Context.Entry(user).Reference(u => u.DepartmentNav).LoadAsync();
+
+        await _auditLogService.LogAsync(
+            "CREATE_USER",
+            "User",
+            user.Id,
+            $"Tạo tài khoản nhân sự mới: {user.FullName} ({user.Email}) - Phòng ban: {user.Department} - Vai trò: {user.Role}");
+
         return MapToResponseDto(user);
     }
 
@@ -168,19 +180,93 @@ public class UserService : IUserService
         }
 
         await _uow.SaveChangesAsync();
+
+        await _auditLogService.LogAsync(
+            "UPDATE_USER",
+            "User",
+            user.Id,
+            $"Cập nhật thông tin nhân sự: {user.FullName} ({user.Email})");
+
         return MapToResponseDto(user);
     }
 
+    /// <summary>
+    /// Xóa mềm (Soft Delete / Vô hiệu hóa) nhân sự: Chuyển IsActive = false, DeletedAt, thu hồi RefreshToken, hủy đơn Pending và hoàn phép.
+    /// </summary>
     public async Task<bool> DeleteAsync(int id)
     {
-        // Kiểm tra xem nhân sự có đơn nghỉ phép không trước khi xóa
-        var hasLeaveRequests = await _uow.Context.LeaveRequests.AnyAsync(r => r.UserId == id);
-        if (hasLeaveRequests)
+        var user = await _uow.Context.Users.FindAsync(id);
+        if (user is null)
         {
-            throw new BadRequestException("Không thể xóa nhân sự đã có đơn nghỉ phép trong hệ thống. Bạn có thể vô hiệu hóa tài khoản bằng cách chuyển trạng thái IsActive = false.");
+            throw new NotFoundException($"Không tìm thấy người dùng có Id = {id}.");
         }
 
-        return await _uow.Users.DeleteAsync(id);
+        user.IsActive = false;
+        user.DeletedAt = DateTime.UtcNow;
+
+        // Thu hồi toàn bộ RefreshToken đang hoạt động của user đó để buộc đăng xuất
+        var activeTokens = await _uow.Context.RefreshTokens
+            .Where(rt => rt.UserId == user.Id && rt.RevokedAt == null)
+            .ToListAsync();
+        foreach (var rt in activeTokens)
+        {
+            rt.RevokedAt = DateTime.UtcNow;
+        }
+
+        // Tự động hủy các đơn xin nghỉ ở trạng thái Pending và hoàn trả PendingDays trong LeaveBalances
+        var pendingRequests = await _uow.Context.LeaveRequests
+            .Where(r => r.UserId == id && r.Status == "Pending")
+            .ToListAsync();
+
+        foreach (var req in pendingRequests)
+        {
+            req.Status = "Cancelled";
+            req.ReviewedAt = DateTime.Now;
+            req.ReviewNote = "Hủy tự động do tài khoản bị vô hiệu hóa";
+
+            var balance = await _uow.Context.LeaveBalances
+                .FirstOrDefaultAsync(b => b.UserId == id && b.Year == req.StartDate.Year);
+            if (balance != null)
+            {
+                balance.PendingDays = Math.Max(0, balance.PendingDays - req.TotalDays);
+                balance.UpdatedAt = DateTime.Now;
+            }
+        }
+
+        await _uow.SaveChangesAsync();
+
+        await _auditLogService.LogAsync(
+            "DEACTIVATE_USER",
+            "User",
+            user.Id,
+            $"Vô hiệu hóa tài khoản nhân sự: {user.FullName} ({user.Email})");
+
+        return true;
+    }
+
+    /// <summary>
+    /// Khôi phục (Restore) tài khoản nhân sự đã bị vô hiệu hóa.
+    /// </summary>
+    public async Task<bool> RestoreAsync(int id)
+    {
+        var user = await _uow.Context.Users.FindAsync(id);
+        if (user is null)
+        {
+            throw new NotFoundException($"Không tìm thấy người dùng có Id = {id}.");
+        }
+
+        user.IsActive = true;
+        user.DeletedAt = null;
+
+        await _uow.SaveChangesAsync();
+
+        await _auditLogService.LogAsync(
+            "RESTORE_USER",
+            "User",
+            user.Id,
+            $"Khôi phục tài khoản nhân sự: {user.FullName} ({user.Email})");
+
+        return true;
     }
 
     public async Task<bool> ResetPasswordAsync(int id, AdminResetPasswordDto dto, int currentAdminId)
@@ -222,6 +308,13 @@ public class UserService : IUserService
         await _uow.Context.Notifications.AddAsync(notification);
 
         await _uow.SaveChangesAsync();
+
+        // Ghi Audit Log
+        await _auditLogService.LogAsync(
+            "RESET_PASSWORD",
+            "User",
+            user.Id,
+            $"Quản trị viên cấp lại mật khẩu cho nhân sự: {user.FullName} ({user.Email})");
 
         // Gửi thông báo SignalR real-time nếu nhân sự đang online
         try

@@ -6,6 +6,7 @@ using ApiDemo.Repositories;
 using ApiDemo.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 
 namespace APIdemo.Controllers;
@@ -16,11 +17,16 @@ public class AuthController : ControllerBase
 {
     private readonly IUnitOfWork _uow;
     private readonly JwtTokenService _jwtTokenService;
+    private readonly IAuditLogService _auditLogService;
 
-    public AuthController(IUnitOfWork uow, JwtTokenService jwtTokenService)
+    public AuthController(
+        IUnitOfWork uow,
+        JwtTokenService jwtTokenService,
+        IAuditLogService auditLogService)
     {
         _uow = uow;
         _jwtTokenService = jwtTokenService;
+        _auditLogService = auditLogService;
     }
 
     /// <summary>Đăng ký tài khoản mới (Chỉ dành cho Admin/HR, hoặc sử dụng POST /api/users).</summary>
@@ -61,6 +67,12 @@ public class AuthController : ControllerBase
 
         await _uow.Users.CreateAsync(user);
 
+        await _auditLogService.LogAsync(
+            "CREATE_USER",
+            "User",
+            user.Id,
+            $"Tạo tài khoản: {user.FullName} ({user.Email}) qua Auth/Register");
+
         return CreatedAtAction(
             nameof(UsersController.GetById),
             "Users",
@@ -81,8 +93,9 @@ public class AuthController : ControllerBase
         );
     }
 
-    /// <summary>Đăng nhập và nhận Access Token + Refresh Token.</summary>
+    /// <summary>Đăng nhập và nhận Access Token + Refresh Token (Giới hạn 10 lần/phút/IP).</summary>
     [AllowAnonymous]
+    [EnableRateLimiting("LoginLimit")]
     [HttpPost("login")]
     public async Task<IActionResult> Login([FromBody] LoginDto request)
     {
@@ -91,9 +104,14 @@ public class AuthController : ControllerBase
             .Include(u => u.DepartmentNav)
             .SingleOrDefaultAsync(u => u.Email == email);
 
-        if (user is null || !user.IsActive)
+        if (user is null)
         {
-            return Unauthorized(ApiResponseFactory.Failure("Email hoặc mật khẩu không chính xác hoặc tài khoản đã bị vô hiệu hóa."));
+            return Unauthorized(ApiResponseFactory.Failure("Email hoặc mật khẩu không chính xác."));
+        }
+
+        if (!user.IsActive)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, ApiResponseFactory.Failure("Tài khoản của bạn đã bị vô hiệu hóa / khóa. Vui lòng liên hệ Quản trị viên hoặc Phòng Nhân sự."));
         }
 
         bool isPasswordValid = false;
@@ -285,6 +303,12 @@ public class AuthController : ControllerBase
         }
 
         await _uow.SaveChangesAsync();
+
+        await _auditLogService.LogAsync(
+            "CHANGE_PASSWORD",
+            "User",
+            user.Id,
+            $"Người dùng {user.FullName} ({user.Email}) tự đổi mật khẩu.");
 
         return Ok(ApiResponseFactory.Success("Đổi mật khẩu thành công. Vui lòng đăng nhập lại bằng mật khẩu mới."));
     }

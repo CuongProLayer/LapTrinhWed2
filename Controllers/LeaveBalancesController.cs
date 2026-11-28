@@ -18,11 +18,16 @@ public class LeaveBalancesController : ControllerBase
 {
     private readonly AppDbContext _db;
     private readonly ILeaveBalanceService _leaveBalanceService;
+    private readonly IAuditLogService _auditLogService;
 
-    public LeaveBalancesController(AppDbContext db, ILeaveBalanceService leaveBalanceService)
+    public LeaveBalancesController(
+        AppDbContext db,
+        ILeaveBalanceService leaveBalanceService,
+        IAuditLogService auditLogService)
     {
         _db = db;
         _leaveBalanceService = leaveBalanceService;
+        _auditLogService = auditLogService;
     }
 
     /// <summary>Khởi tạo lại quỹ 12 ngày nghỉ cho toàn bộ nhân sự khi sang năm mới (Admin/HR).</summary>
@@ -37,6 +42,13 @@ public class LeaveBalancesController : ControllerBase
         }
 
         var result = await _leaveBalanceService.InitializeBalancesForYearAsync(dto.Year);
+
+        await _auditLogService.LogAsync(
+            "INITIALIZE_YEAR_BALANCE",
+            "LeaveBalance",
+            dto.Year,
+            $"Khởi tạo quỹ phép năm {dto.Year} cho toàn bộ nhân sự. Kết quả: {result.NewlyInitializedCount} tài khoản mới được tạo, {result.AlreadyExistedCount} đã có sẵn.");
+
         return Ok(ApiResponse<YearInitializationResultDto>.SuccessResult(result, result.Message));
     }
 
@@ -101,170 +113,20 @@ public class LeaveBalancesController : ControllerBase
             {
                 lb.Id,
                 lb.UserId,
-                User = lb.User == null ? null : new { lb.User.Id, lb.User.FullName, lb.User.Email, lb.User.Department },
+                UserFullName = lb.User != null ? lb.User.FullName : string.Empty,
+                UserEmail = lb.User != null ? lb.User.Email : string.Empty,
                 lb.LeaveTypeId,
-                LeaveType = lb.LeaveType == null ? null : new { lb.LeaveType.Id, lb.LeaveType.Name, lb.LeaveType.DefaultDaysPerYear },
+                LeaveTypeName = lb.LeaveType != null ? lb.LeaveType.Name : string.Empty,
                 lb.Year,
                 lb.TotalDays,
                 lb.UsedDays,
                 lb.PendingDays,
-                RemainingDays = lb.TotalDays - lb.UsedDays - lb.PendingDays,
+                RemainingDays = Math.Max(0, lb.TotalDays - lb.UsedDays - lb.PendingDays),
                 lb.CarryOverDays,
                 lb.UpdatedAt
             })
             .ToListAsync();
 
-        return Ok(result);
-    }
-
-    /// <summary>Lấy số dư phép của một nhân viên (theo năm).</summary>
-    [HttpGet("user/{userId:int}")]
-    public async Task<IActionResult> GetByUser(int userId, [FromQuery] int? year)
-    {
-        if (!await _db.Users.AnyAsync(u => u.Id == userId))
-            return NotFound(ApiResponseFactory.Failure($"Không tìm thấy nhân viên có Id = {userId}."));
-
-        var query = _db.LeaveBalances
-            .Include(lb => lb.LeaveType)
-            .Where(lb => lb.UserId == userId);
-
-        if (year.HasValue)
-            query = query.Where(lb => lb.Year == year.Value);
-
-        var result = await query
-            .OrderBy(lb => lb.Year)
-            .ThenBy(lb => lb.LeaveType!.Name)
-            .Select(lb => new
-            {
-                lb.Id,
-                lb.UserId,
-                lb.Year,
-                LeaveType = new { lb.LeaveType!.Id, lb.LeaveType.Name },
-                lb.TotalDays,
-                lb.UsedDays,
-                lb.PendingDays,
-                RemainingDays = lb.TotalDays - lb.UsedDays - lb.PendingDays,
-                lb.CarryOverDays,
-                lb.UpdatedAt
-            })
-            .ToListAsync();
-
-        return Ok(result);
-    }
-
-    /// <summary>Lấy số dư phép theo Id bản ghi.</summary>
-    [HttpGet("{id:int}")]
-    public async Task<IActionResult> GetById(int id)
-    {
-        var lb = await _db.LeaveBalances
-            .Include(x => x.LeaveType)
-            .Include(x => x.User)
-            .FirstOrDefaultAsync(x => x.Id == id);
-
-        if (lb is null) return NotFound(ApiResponseFactory.Failure($"Không tìm thấy LeaveBalance có Id = {id}."));
-
-        return Ok(new
-        {
-            lb.Id,
-            User = new { lb.User!.Id, lb.User.FullName },
-            LeaveType = new { lb.LeaveType!.Id, lb.LeaveType.Name },
-            lb.Year,
-            lb.TotalDays,
-            lb.UsedDays,
-            lb.PendingDays,
-            RemainingDays = lb.TotalDays - lb.UsedDays - lb.PendingDays,
-            lb.CarryOverDays,
-            lb.UpdatedAt
-        });
-    }
-
-    /// <summary>Tạo hoặc khởi tạo số dư phép cho nhân viên (Admin / HR).</summary>
-    [Authorize(Roles = "Admin,HR")]
-    [HttpPost]
-    public async Task<IActionResult> Create([FromBody] LeaveBalanceDto dto)
-    {
-        if (!await _db.Users.AnyAsync(u => u.Id == dto.UserId))
-            return BadRequest(ApiResponseFactory.Failure("Nhân viên không tồn tại trong hệ thống."));
-
-        if (!await _db.LeaveTypes.AnyAsync(lt => lt.Id == dto.LeaveTypeId && lt.IsActive))
-            return BadRequest(ApiResponseFactory.Failure("Loại nghỉ phép không tồn tại hoặc không còn hiệu lực."));
-
-        bool exists = await _db.LeaveBalances.AnyAsync(lb =>
-            lb.UserId == dto.UserId &&
-            lb.LeaveTypeId == dto.LeaveTypeId &&
-            lb.Year == dto.Year);
-
-        if (exists) return Conflict(ApiResponseFactory.Failure("Bản ghi số dư phép cho nhân viên này đã tồn tại trong năm đó."));
-
-        var balance = new LeaveBalance
-        {
-            UserId = dto.UserId,
-            LeaveTypeId = dto.LeaveTypeId,
-            Year = dto.Year,
-            TotalDays = dto.TotalDays,
-            CarryOverDays = dto.CarryOverDays,
-            UsedDays = 0,
-            PendingDays = 0,
-            UpdatedAt = DateTime.Now
-        };
-
-        _db.LeaveBalances.Add(balance);
-        await _db.SaveChangesAsync();
-
-        return CreatedAtAction(nameof(GetById), new { id = balance.Id }, ApiResponse<LeaveBalance>.SuccessResult(balance, "Tạo số dư phép thành công."));
-    }
-
-    /// <summary>Cập nhật tổng ngày phép (Admin / HR).</summary>
-    [Authorize(Roles = "Admin,HR")]
-    [HttpPut("{id:int}")]
-    public async Task<IActionResult> Update(int id, [FromBody] LeaveBalanceDto dto)
-    {
-        var lb = await _db.LeaveBalances.FindAsync(id);
-        if (lb is null) return NotFound(ApiResponseFactory.Failure($"Không tìm thấy LeaveBalance có Id = {id}."));
-
-        lb.TotalDays = dto.TotalDays;
-        lb.CarryOverDays = dto.CarryOverDays;
-        lb.UpdatedAt = DateTime.Now;
-
-        await _db.SaveChangesAsync();
-        return Ok(ApiResponse<LeaveBalance>.SuccessResult(lb, "Cập nhật số dư phép thành công."));
-    }
-
-    /// <summary>Cập nhật số ngày đã sử dụng (Admin / HR).</summary>
-    [Authorize(Roles = "Admin,HR")]
-    [HttpPatch("{id:int}/used-days")]
-    public async Task<IActionResult> UpdateUsedDays(int id, [FromBody] UpdateLeaveBalanceUsedDto dto)
-    {
-        var lb = await _db.LeaveBalances.FindAsync(id);
-        if (lb is null) return NotFound(ApiResponseFactory.Failure($"Không tìm thấy LeaveBalance có Id = {id}."));
-
-        if (dto.UsedDays > lb.TotalDays)
-            return BadRequest(ApiResponseFactory.Failure("Số ngày đã dùng không được vượt quá tổng ngày phép."));
-
-        lb.UsedDays = dto.UsedDays;
-        lb.UpdatedAt = DateTime.Now;
-
-        await _db.SaveChangesAsync();
-        return Ok(ApiResponse<object>.SuccessResult(new
-        {
-            lb.Id,
-            lb.TotalDays,
-            lb.UsedDays,
-            RemainingDays = lb.TotalDays - lb.UsedDays - lb.PendingDays,
-            lb.UpdatedAt
-        }, "Cập nhật số ngày đã dùng thành công."));
-    }
-
-    /// <summary>Xóa bản ghi số dư phép (Admin / HR).</summary>
-    [Authorize(Roles = "Admin,HR")]
-    [HttpDelete("{id:int}")]
-    public async Task<IActionResult> Delete(int id)
-    {
-        var lb = await _db.LeaveBalances.FindAsync(id);
-        if (lb is null) return NotFound(ApiResponseFactory.Failure($"Không tìm thấy LeaveBalance có Id = {id}."));
-
-        _db.LeaveBalances.Remove(lb);
-        await _db.SaveChangesAsync();
-        return Ok(ApiResponseFactory.Success("Xóa bản ghi số dư phép thành công."));
+        return Ok(ApiResponse<object>.SuccessResult(result));
     }
 }

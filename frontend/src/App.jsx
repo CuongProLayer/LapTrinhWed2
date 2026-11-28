@@ -17,6 +17,7 @@ import { UsersManagement } from './pages/admin/UsersManagement';
 import { DepartmentsManagement } from './pages/admin/DepartmentsManagement';
 import { LeaveTypesManagement } from './pages/admin/LeaveTypesManagement';
 import { HolidaysManagement } from './pages/admin/HolidaysManagement';
+import { AuditLogsManagement } from './pages/admin/AuditLogsManagement';
 import { NotFound } from './pages/common/NotFound';
 
 // Root redirect based on role
@@ -81,6 +82,7 @@ export const App = () => {
                 <Route path="/admin/departments" element={<DepartmentsManagement />} />
                 <Route path="/admin/leave-types" element={<LeaveTypesManagement />} />
                 <Route path="/admin/holidays" element={<HolidaysManagement />} />
+                <Route path="/admin/audit-logs" element={<AuditLogsManagement />} />
               </Route>
             </Route>
           </Route>

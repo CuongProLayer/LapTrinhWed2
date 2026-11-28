@@ -32,6 +32,8 @@ namespace ApiDemo.Models
 
         public bool IsActive { get; set; } = true;
 
+        public DateTime? DeletedAt { get; set; }
+
         public DateTime CreatedAt { get; set; } = DateTime.Now;
 
         // Navigation

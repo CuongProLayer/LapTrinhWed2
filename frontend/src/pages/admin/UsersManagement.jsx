@@ -17,6 +17,9 @@ import {
   Copy,
   Check,
   ShieldCheck,
+  Lock,
+  Unlock,
+  Filter,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -27,6 +30,7 @@ export const UsersManagement = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [page, setPage] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
+  const [statusFilter, setStatusFilter] = useState('all');
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -65,12 +69,17 @@ export const UsersManagement = () => {
   useEffect(() => {
     fetchUsers();
     fetchDepartments();
-  }, [page]);
+  }, [page, statusFilter]);
 
   const fetchUsers = async () => {
     setLoading(true);
     try {
-      const res = await adminApi.getUsers({ pageNumber: page, pageSize: 15, searchTerm });
+      const params = { pageNumber: page, pageSize: 15 };
+      if (searchTerm.trim()) params.searchTerm = searchTerm.trim();
+      if (statusFilter === 'active') params.isActive = true;
+      if (statusFilter === 'inactive') params.isActive = false;
+
+      const res = await adminApi.getUsers(params);
       setUsers(res.items || res.data || []);
       setTotalCount(res.totalCount || 0);
     } catch (err) {
@@ -194,13 +203,23 @@ export const UsersManagement = () => {
     setDeleting(true);
     try {
       await adminApi.deleteUser(deleteTarget.id);
-      toast.success('Xóa nhân viên thành công!');
+      toast.success(`Đã vô hiệu hóa tài khoản của nhân sự ${deleteTarget.fullName}!`);
       setDeleteTarget(null);
       fetchUsers();
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Không thể xóa nhân viên.');
+      toast.error(err.response?.data?.message || 'Không thể vô hiệu hóa tài khoản.');
     } finally {
       setDeleting(false);
+    }
+  };
+
+  const handleRestoreUser = async (u) => {
+    try {
+      await adminApi.restoreUser(u.id);
+      toast.success(`Đã khôi phục tài khoản của nhân sự ${u.fullName}!`);
+      fetchUsers();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Lỗi khi khôi phục tài khoản.');
     }
   };
 
@@ -293,11 +312,77 @@ export const UsersManagement = () => {
         </button>
       </div>
 
+      {/* Search & Status Filter */}
+      <div className="bg-white p-4 rounded-3xl border border-slate-100 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            setPage(1);
+            fetchUsers();
+          }}
+          className="relative flex-1 max-w-md"
+        >
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Tìm theo họ tên, email, mã nhân sự..."
+            className="w-full pl-9 pr-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+          />
+        </form>
+
+        <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-xl">
+          <button
+            type="button"
+            onClick={() => {
+              setStatusFilter('all');
+              setPage(1);
+            }}
+            className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+              statusFilter === 'all'
+                ? 'bg-white text-slate-800 shadow-xs'
+                : 'text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            Tất cả
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setStatusFilter('active');
+              setPage(1);
+            }}
+            className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+              statusFilter === 'active'
+                ? 'bg-white text-emerald-700 shadow-xs'
+                : 'text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            Đang hoạt động
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setStatusFilter('inactive');
+              setPage(1);
+            }}
+            className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+              statusFilter === 'inactive'
+                ? 'bg-white text-rose-700 shadow-xs'
+                : 'text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            Đã vô hiệu hóa
+          </button>
+        </div>
+      </div>
+
       {/* Table */}
       <div className="bg-white rounded-3xl border border-slate-100 overflow-hidden shadow-xs">
         {loading ? (
           <div className="p-6">
-            <TableSkeleton rows={5} cols={6} />
+            <TableSkeleton rows={5} cols={7} />
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -309,6 +394,7 @@ export const UsersManagement = () => {
                   <th className="py-3.5 px-4">Vai trò</th>
                   <th className="py-3.5 px-4">Phòng ban</th>
                   <th className="py-3.5 px-4">Quỹ phép cấp</th>
+                  <th className="py-3.5 px-4">Trạng thái</th>
                   <th className="py-3.5 px-6 text-right">Thao tác</th>
                 </tr>
               </thead>
@@ -339,7 +425,20 @@ export const UsersManagement = () => {
                     <td className="py-4 px-4 font-bold text-slate-800">
                       {u.leaveDays} ngày
                     </td>
-                    <td className="py-4 px-6 text-right space-x-2">
+                    <td className="py-4 px-4 whitespace-nowrap">
+                      {u.isActive ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                          Đang hoạt động
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                          <span className="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
+                          Đã vô hiệu hóa
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-4 px-6 text-right space-x-1 whitespace-nowrap">
                       <button
                         onClick={() => handleOpenResetPassword(u)}
                         className="p-1.5 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors cursor-pointer"
@@ -354,13 +453,23 @@ export const UsersManagement = () => {
                       >
                         <Pencil className="w-4 h-4" />
                       </button>
-                      <button
-                        onClick={() => setDeleteTarget(u)}
-                        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                        title="Xóa"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      {u.isActive ? (
+                        <button
+                          onClick={() => setDeleteTarget(u)}
+                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                          title="Vô hiệu hóa (Khóa tài khoản)"
+                        >
+                          <Lock className="w-4 h-4" />
+                        </button>
+                      ) : (
+                        <button
+                          onClick={() => handleRestoreUser(u)}
+                          className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
+                          title="Khôi phục (Mở khóa tài khoản)"
+                        >
+                          <Unlock className="w-4 h-4" />
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -748,14 +857,14 @@ export const UsersManagement = () => {
         </Modal>
       )}
 
-      {/* Confirm Delete */}
+      {/* Confirm Deactivate (Soft Delete) */}
       <ConfirmDialog
         isOpen={!!deleteTarget}
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleDelete}
-        title="Xóa nhân sự"
-        message={`Bạn có chắc chắn muốn xóa nhân viên "${deleteTarget?.fullName}"? Lưu ý: Không thể xóa nhân viên nếu còn đơn nghỉ phép trong hệ thống.`}
-        confirmText="Xác nhận xóa"
+        title="Vô hiệu hóa tài khoản"
+        message={`Bạn có chắc muốn vô hiệu hóa tài khoản của nhân sự "${deleteTarget?.fullName}"? Toàn bộ phiên đăng nhập sẽ bị thu hồi và các đơn xin nghỉ đang chờ duyệt sẽ tự động được hủy.`}
+        confirmText="Vô hiệu hóa"
         isDanger={true}
         loading={deleting}
       />

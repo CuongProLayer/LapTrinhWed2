@@ -12,7 +12,8 @@ import {
   Building2,
   FileSpreadsheet,
   CalendarCheck,
-  Briefcase
+  Briefcase,
+  ShieldCheck
 } from 'lucide-react';
 
 export const Sidebar = () => {
@@ -106,6 +107,10 @@ export const Sidebar = () => {
               <NavLink to="/admin/holidays" className={navClass}>
                 <CalendarCheck className="w-4 h-4" />
                 Quản lý Ngày lễ
+              </NavLink>
+              <NavLink to="/admin/audit-logs" className={navClass}>
+                <ShieldCheck className="w-4 h-4" />
+                Nhật ký hệ thống
               </NavLink>
             </div>
           </div>

@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { adminApi } from '../../api/reportApi';
 import { TableSkeleton } from '../../components/common/LoadingSkeleton';
 import { Modal } from '../../components/common/Modal';
-import { Building2, Plus, Pencil, Users } from 'lucide-react';
+import { Building2, Plus, Pencil, Users, Lock, Unlock, ShieldCheck } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 export const DepartmentsManagement = () => {
@@ -57,6 +57,27 @@ export const DepartmentsManagement = () => {
       managerId: d.managerId || '',
     });
     setIsModalOpen(true);
+  };
+
+  const handleDeleteDept = async (d) => {
+    if (!window.confirm(`Bạn có chắc muốn vô hiệu hóa phòng ban "${d.name}"?`)) return;
+    try {
+      await adminApi.deleteDepartment(d.id);
+      toast.success(`Đã vô hiệu hóa phòng ban ${d.name}!`);
+      fetchData();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Không thể vô hiệu hóa phòng ban.');
+    }
+  };
+
+  const handleRestoreDept = async (d) => {
+    try {
+      await adminApi.restoreDepartment(d.id);
+      toast.success(`Đã khôi phục phòng ban ${d.name}!`);
+      fetchData();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Lỗi khi khôi phục phòng ban.');
+    }
   };
 
   const handleSave = async (e) => {
@@ -119,6 +140,7 @@ export const DepartmentsManagement = () => {
                   <th className="py-3.5 px-4">Tên phòng ban</th>
                   <th className="py-3.5 px-4">Trưởng phòng</th>
                   <th className="py-3.5 px-4">Mô tả</th>
+                  <th className="py-3.5 px-4">Trạng thái</th>
                   <th className="py-3.5 px-6 text-right">Thao tác</th>
                 </tr>
               </thead>
@@ -133,7 +155,20 @@ export const DepartmentsManagement = () => {
                     <td className="py-4 px-4 text-xs text-slate-500 max-w-sm truncate">
                       {d.description || 'Không có mô tả'}
                     </td>
-                    <td className="py-4 px-6 text-right">
+                    <td className="py-4 px-4 whitespace-nowrap">
+                      {d.isActive ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                          Đang hoạt động
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                          <span className="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
+                          Đã vô hiệu hóa
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-4 px-6 text-right space-x-1 whitespace-nowrap">
                       <button
                         onClick={() => handleOpenEdit(d)}
                         className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors cursor-pointer"
@@ -141,6 +176,23 @@ export const DepartmentsManagement = () => {
                       >
                         <Pencil className="w-4 h-4" />
                       </button>
+                      {d.isActive ? (
+                        <button
+                          onClick={() => handleDeleteDept(d)}
+                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                          title="Vô hiệu hóa phòng ban"
+                        >
+                          <Lock className="w-4 h-4" />
+                        </button>
+                      ) : (
+                        <button
+                          onClick={() => handleRestoreDept(d)}
+                          className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
+                          title="Khôi phục phòng ban"
+                        >
+                          <Unlock className="w-4 h-4" />
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}

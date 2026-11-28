@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Text;
+using System.Threading.RateLimiting;
 using ApiDemo;
 using ApiDemo.Data;
 using ApiDemo.Middleware;
@@ -10,6 +11,7 @@ using FluentValidation;
 using FluentValidation.AspNetCore;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
@@ -85,6 +87,55 @@ try
         ?? "APIdemoClient";
 
     // ========================================
+    // RATE LIMITING
+    // ========================================
+    builder.Services.AddRateLimiter(options =>
+    {
+        options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+        options.OnRejected = async (context, token) =>
+        {
+            context.HttpContext.Response.ContentType = "application/json; charset=utf-8";
+            var response = new
+            {
+                success = false,
+                statusCode = 429,
+                message = "Bạn đã gửi quá nhiều yêu cầu trong thời gian ngắn. Vui lòng thử lại sau ít phút."
+            };
+            await context.HttpContext.Response.WriteAsJsonAsync(response, cancellationToken: token);
+        };
+
+        options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(httpContext =>
+            RateLimitPartition.GetFixedWindowLimiter(
+                partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                factory: _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 100,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0
+                }));
+
+        options.AddPolicy("LoginLimit", httpContext =>
+            RateLimitPartition.GetFixedWindowLimiter(
+                partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                factory: _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 10,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0
+                }));
+
+        options.AddPolicy("ApiGeneralLimit", httpContext =>
+            RateLimitPartition.GetFixedWindowLimiter(
+                partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                factory: _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 100,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0
+                }));
+    });
+
+    // ========================================
     // CONTROLLERS
     // ========================================
     builder.Services.AddControllers()
@@ -124,8 +175,10 @@ try
     // ========================================
     // SERVICES & REPOSITORIES (DEPENDENCY INJECTION)
     // ========================================
+    builder.Services.AddHttpContextAccessor();
     builder.Services.AddSingleton<ApiDemo.Data.AppStore>();
     builder.Services.AddSingleton<JwtTokenService>();
+    builder.Services.AddScoped<IAuditLogService, AuditLogService>();
     builder.Services.AddScoped<IUserRepository, UserRepository>();
     builder.Services.AddScoped<ILeaveRequestRepository, LeaveRequestRepository>();
     builder.Services.AddScoped<ILeaveBalanceRepository, LeaveBalanceRepository>();
@@ -172,12 +225,24 @@ try
     builder.Services.AddSingleton<IFileUploadTracker, FileUploadTracker>();
 
     // ========================================
-    // SWAGGER (Cấu hình nút Authorize Bearer JWT)
+    // SWAGGER (Cấu hình XML comments và nút Authorize Bearer JWT)
     // ========================================
     builder.Services.AddEndpointsApiExplorer();
     builder.Services.AddSwaggerGen(options =>
     {
-        options.SwaggerDoc("v1", new OpenApiInfo { Title = "ProjectAPIdemo", Version = "v1" });
+        options.SwaggerDoc("v1", new OpenApiInfo
+        {
+            Title = "HRM Leave Management API v1",
+            Version = "v1",
+            Description = "Hệ thống Quản lý Nghỉ phép Nhân sự - API Documentation"
+        });
+
+        var xmlFilename = $"{System.Reflection.Assembly.GetExecutingAssembly().GetName().Name}.xml";
+        var xmlPath = Path.Combine(AppContext.BaseDirectory, xmlFilename);
+        if (File.Exists(xmlPath))
+        {
+            options.IncludeXmlComments(xmlPath);
+        }
 
         // Định nghĩa khung nhập Token
         options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
@@ -266,6 +331,7 @@ try
 
     app.UseStaticFiles();
     app.UseCors();
+    app.UseRateLimiter();
 
     app.UseAuthentication();
     app.UseAuthorization();
@@ -275,6 +341,10 @@ try
     app.MapHub<ApiDemo.Hubs.NotificationHub>("/hubs/notification");
 
     app.Run();
+}
+catch (HostAbortedException)
+{
+    throw;
 }
 catch (Exception ex)
 {

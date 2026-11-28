@@ -42,14 +42,16 @@ export const adminApi = {
   createUser: (data) => axiosClient.post('/users', data),
   updateUser: (id, data) => axiosClient.put(`/users/${id}`, data),
   deleteUser: (id) => axiosClient.delete(`/users/${id}`),
+  restoreUser: (id) => axiosClient.patch(`/users/${id}/restore`),
   resetPassword: (id, data) => axiosClient.post(`/users/${id}/reset-password`, data),
 
   // Departments
-  getDepartments: () => axiosClient.get('/departments'),
+  getDepartments: (params) => axiosClient.get('/departments', { params }),
   getDepartmentById: (id) => axiosClient.get(`/departments/${id}`),
   createDepartment: (data) => axiosClient.post('/departments', data),
   updateDepartment: (id, data) => axiosClient.put(`/departments/${id}`, data),
   deleteDepartment: (id) => axiosClient.delete(`/departments/${id}`),
+  restoreDepartment: (id) => axiosClient.patch(`/departments/${id}/restore`),
 
   // LeaveTypes
   getLeaveTypes: () => axiosClient.get('/leave-types'),
@@ -69,4 +71,7 @@ export const adminApi = {
   // Notifications
   getNotifications: () => axiosClient.get('/notifications'),
   markAsRead: (id) => axiosClient.patch(`/notifications/${id}/read`),
+
+  // Audit Logs
+  getAuditLogs: (params) => axiosClient.get('/audit-logs', { params }),
 };

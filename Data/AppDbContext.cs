@@ -254,6 +254,15 @@ public class AppDbContext : DbContext
                   .HasMaxLength(50)
                   .IsRequired();
 
+            entity.Property(a => a.ActorName)
+                  .HasMaxLength(100);
+
+            entity.Property(a => a.ActorRole)
+                  .HasMaxLength(50);
+
+            entity.Property(a => a.Details)
+                  .HasMaxLength(1000);
+
             entity.Property(a => a.OldValue)
                   .HasMaxLength(4000);
 

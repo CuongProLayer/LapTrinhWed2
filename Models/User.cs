@@ -50,6 +50,8 @@ public class User
 
     public bool IsActive { get; set; } = true;
 
+    public DateTime? DeletedAt { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.Now;
 
     public ICollection<LeaveRequest> LeaveRequests { get; set; } = new List<LeaveRequest>();

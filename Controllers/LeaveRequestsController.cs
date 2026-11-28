@@ -19,15 +19,18 @@ public class LeaveRequestsController : ControllerBase
     private readonly ILeaveRequestService _leaveService;
     private readonly IFileService _fileService;
     private readonly IUnitOfWork _uow;
+    private readonly IAuditLogService _auditLogService;
 
     public LeaveRequestsController(
         ILeaveRequestService leaveService,
         IFileService fileService,
-        IUnitOfWork uow)
+        IUnitOfWork uow,
+        IAuditLogService auditLogService)
     {
         _leaveService = leaveService;
         _fileService = fileService;
         _uow = uow;
+        _auditLogService = auditLogService;
     }
 
     /// <summary>
@@ -62,7 +65,7 @@ public class LeaveRequestsController : ControllerBase
     }
 
     /// <summary>
-    /// Lấy danh sách đơn nghỉ phép có hỗ trợ phân trang & lọc (Áp dụng phân quyền: Employee chỉ xem đơn của mình, Manager xem đơn phòng ban, HR/Admin xem toàn bộ).
+    /// Lấy danh sách đơn nghỉ phép có hỗ trợ phân trang &amp; lọc (Áp dụng phân quyền: Employee chỉ xem đơn của mình, Manager xem đơn phòng ban, HR/Admin xem toàn bộ).
     /// </summary>
     [HttpGet]
     public async Task<IActionResult> GetRequests([FromQuery] LeaveRequestQueryParameters queryParams)
@@ -100,6 +103,15 @@ public class LeaveRequestsController : ControllerBase
     {
         var reviewerId = GetCurrentUserId();
         var result = await _leaveService.ApproveAsync(id, reviewerId, dto?.ReviewNote, User);
+
+        await _auditLogService.LogAsync(
+            "APPROVE_LEAVE",
+            "LeaveRequest",
+            result.Id,
+            $"Phê duyệt đơn xin nghỉ phép #{result.Id} của nhân sự {result.EmployeeName} ({result.TotalDays} ngày)",
+            "Pending",
+            "Approved");
+
         return Ok(ApiResponse<LeaveRequestResponseDto>.SuccessResult(result, "Phê duyệt đơn nghỉ phép thành công."));
     }
 
@@ -112,6 +124,15 @@ public class LeaveRequestsController : ControllerBase
     {
         var reviewerId = GetCurrentUserId();
         var result = await _leaveService.RejectAsync(id, reviewerId, dto.ReviewNote ?? string.Empty, User);
+
+        await _auditLogService.LogAsync(
+            "REJECT_LEAVE",
+            "LeaveRequest",
+            result.Id,
+            $"Từ chối đơn xin nghỉ phép #{result.Id} của nhân sự {result.EmployeeName}. Lý do: {dto.ReviewNote}",
+            "Pending",
+            "Rejected");
+
         return Ok(ApiResponse<LeaveRequestResponseDto>.SuccessResult(result, "Từ chối đơn nghỉ phép thành công."));
     }
 
@@ -122,6 +143,15 @@ public class LeaveRequestsController : ControllerBase
     public async Task<IActionResult> Cancel(int id)
     {
         var result = await _leaveService.CancelAsync(id, User);
+
+        await _auditLogService.LogAsync(
+            "CANCEL_LEAVE",
+            "LeaveRequest",
+            result.Id,
+            $"Hủy đơn xin nghỉ phép #{result.Id} của nhân sự {result.EmployeeName}",
+            "Pending",
+            "Cancelled");
+
         return Ok(ApiResponse<LeaveRequestResponseDto>.SuccessResult(result, "Hủy đơn nghỉ phép thành công."));
     }
 
@@ -138,14 +168,17 @@ public class LeaveRequestsController : ControllerBase
         if (status.Equals("Approved", StringComparison.OrdinalIgnoreCase))
         {
             result = await _leaveService.ApproveAsync(id, reviewerId, request.ReviewNote, User);
+            await _auditLogService.LogAsync("APPROVE_LEAVE", "LeaveRequest", result.Id, $"Phê duyệt đơn #{result.Id} ({result.TotalDays} ngày)", "Pending", "Approved");
         }
         else if (status.Equals("Rejected", StringComparison.OrdinalIgnoreCase))
         {
             result = await _leaveService.RejectAsync(id, reviewerId, request.ReviewNote ?? "Từ chối", User);
+            await _auditLogService.LogAsync("REJECT_LEAVE", "LeaveRequest", result.Id, $"Từ chối đơn #{result.Id}. Lý do: {request.ReviewNote}", "Pending", "Rejected");
         }
         else if (status.Equals("Cancelled", StringComparison.OrdinalIgnoreCase))
         {
             result = await _leaveService.CancelAsync(id, User);
+            await _auditLogService.LogAsync("CANCEL_LEAVE", "LeaveRequest", result.Id, $"Hủy đơn #{result.Id}", "Pending", "Cancelled");
         }
         else
         {
@@ -156,7 +189,7 @@ public class LeaveRequestsController : ControllerBase
     }
 
     /// <summary>
-    /// Lấy thông tin tóm tắt của nhân viên (dành cho Profile & thống kê phép năm).
+    /// Lấy thông tin tóm tắt của nhân viên (dành cho Profile và thống kê phép năm).
     /// </summary>
     [HttpGet("employee-summary/{userId:int}")]
     public async Task<IActionResult> GetEmployeeSummary(int userId, [FromQuery] int? year = null)

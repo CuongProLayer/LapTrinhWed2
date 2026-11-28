@@ -2,6 +2,7 @@ using ApiDemo.Data;
 using ApiDemo.DTOs;
 using ApiDemo.DTOs.Common;
 using ApiDemo.Models;
+using ApiDemo.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -14,8 +15,13 @@ namespace APIdemo.Controllers;
 public class HolidaysController : ControllerBase
 {
     private readonly AppDbContext _db;
+    private readonly IAuditLogService _auditLogService;
 
-    public HolidaysController(AppDbContext db) => _db = db;
+    public HolidaysController(AppDbContext db, IAuditLogService auditLogService)
+    {
+        _db = db;
+        _auditLogService = auditLogService;
+    }
 
     /// <summary>Lấy danh sách ngày lễ (lọc theo năm, loại).</summary>
     [HttpGet]
@@ -80,6 +86,12 @@ public class HolidaysController : ControllerBase
         _db.Holidays.Add(holiday);
         await _db.SaveChangesAsync();
 
+        await _auditLogService.LogAsync(
+            "CREATE_HOLIDAY",
+            "Holiday",
+            holiday.Id,
+            $"Thêm mới ngày lễ: {holiday.Name} ({holiday.Date:dd/MM/yyyy})");
+
         return CreatedAtAction(nameof(GetById), new { id = holiday.Id }, ApiResponse<Holiday>.SuccessResult(holiday, "Tạo ngày lễ thành công."));
     }
 
@@ -99,6 +111,13 @@ public class HolidaysController : ControllerBase
         holiday.IsActive = dto.IsActive;
 
         await _db.SaveChangesAsync();
+
+        await _auditLogService.LogAsync(
+            "UPDATE_HOLIDAY",
+            "Holiday",
+            holiday.Id,
+            $"Cập nhật ngày lễ: {holiday.Name} ({holiday.Date:dd/MM/yyyy})");
+
         return Ok(ApiResponse<Holiday>.SuccessResult(holiday, "Cập nhật ngày lễ thành công."));
     }
 
@@ -112,6 +131,13 @@ public class HolidaysController : ControllerBase
 
         _db.Holidays.Remove(holiday);
         await _db.SaveChangesAsync();
+
+        await _auditLogService.LogAsync(
+            "DELETE_HOLIDAY",
+            "Holiday",
+            id,
+            $"Xóa ngày lễ: {holiday.Name} ({holiday.Date:dd/MM/yyyy})");
+
         return Ok(ApiResponseFactory.Success("Xóa ngày lễ thành công."));
     }
 }
