@@ -35,6 +35,15 @@ public class AssistantService : IAssistantService
         // 1. Thu thập dữ liệu thật theo phân quyền
         var context = await _contextService.GetContextForUserAsync(userPrincipal, request.Year);
 
+        // 2. Chạy Local Parser trước để nhận diện ý định xin nghỉ hoặc tạo đơn
+        var localRef = await _fallbackService.GenerateResponseAsync(request.Message, context);
+
+        // Nếu có ý định tạo đơn hoặc phiếu nháp hợp lệ, trả về kết quả xác thực 100% từ Database
+        if (localRef.DraftLeaveRequest != null)
+        {
+            return localRef;
+        }
+
         var apiKey = _configuration["AiAssistant:ApiKey"]?.Trim();
         var model = _configuration["AiAssistant:Model"]?.Trim();
         if (string.IsNullOrWhiteSpace(model)) model = "gemini-2.5-flash";
@@ -45,7 +54,7 @@ public class AssistantService : IAssistantService
         // Nếu không có ApiKey cấu hình -> Chạy ngay chế độ dự phòng nội bộ
         if (string.IsNullOrWhiteSpace(apiKey))
         {
-            return _fallbackService.GenerateResponse(request.Message, context);
+            return localRef;
         }
 
         // Nếu có ApiKey -> Gọi Gemini API
@@ -54,15 +63,13 @@ public class AssistantService : IAssistantService
             var geminiReply = await CallGeminiApiAsync(request, context, apiKey, model, timeoutSec);
             if (!string.IsNullOrWhiteSpace(geminiReply))
             {
-                // Trích xuất gợi ý câu hỏi và ActionLink phù hợp vai trò
-                var localRef = _fallbackService.GenerateResponse(request.Message, context);
-
                 return new ChatResponseDto
                 {
                     Reply = geminiReply.Trim(),
                     Mode = "AI",
                     SuggestedQuestions = localRef.SuggestedQuestions,
-                    ActionLink = localRef.ActionLink
+                    ActionLink = localRef.ActionLink,
+                    DraftLeaveRequest = localRef.DraftLeaveRequest
                 };
             }
         }
@@ -72,8 +79,7 @@ public class AssistantService : IAssistantService
         }
 
         // Tự động chuyển đổi về Local Fallback nếu có lỗi xảy ra
-        var fallbackResponse = _fallbackService.GenerateResponse(request.Message, context);
-        return fallbackResponse;
+        return localRef;
     }
 
     private async Task<string?> CallGeminiApiAsync(

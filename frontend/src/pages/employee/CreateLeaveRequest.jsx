@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { leaveApi } from '../../api/leaveApi';
 import { Calculator, Upload, CheckCircle2, AlertCircle, FileText, X, Sparkles, Loader2 } from 'lucide-react';
@@ -8,6 +8,8 @@ import toast from 'react-hot-toast';
 export const CreateLeaveRequest = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
 
   const [summary, setSummary] = useState(null);
   const [loadingSummary, setLoadingSummary] = useState(true);
@@ -19,6 +21,30 @@ export const CreateLeaveRequest = () => {
     reason: '',
     attachmentUrl: '',
   });
+
+  // Tự động điền dữ liệu nếu được điều hướng từ Trợ lý Pikachu hoặc query params
+  useEffect(() => {
+    const stateData = location.state || {};
+    const queryStartDate = searchParams.get('startDate');
+    const queryEndDate = searchParams.get('endDate');
+    const querySession = searchParams.get('session');
+    const queryReason = searchParams.get('reason');
+
+    const initStart = stateData.startDate || queryStartDate;
+    const initEnd = stateData.endDate || queryEndDate;
+    const initSession = stateData.session || querySession;
+    const initReason = stateData.reason || stateData.suggestedReason || queryReason;
+
+    if (initStart || initEnd || initSession || initReason) {
+      setFormData((prev) => ({
+        ...prev,
+        startDate: initStart || prev.startDate,
+        endDate: initEnd || initStart || prev.endDate,
+        session: initSession || prev.session,
+        reason: initReason || prev.reason,
+      }));
+    }
+  }, [location.state, searchParams]);
 
   const [previewCalculation, setPreviewCalculation] = useState(null);
   const [calculating, setCalculating] = useState(false);

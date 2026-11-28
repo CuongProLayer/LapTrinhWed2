@@ -31,6 +31,20 @@ public class ChatResponseDto
     public string Mode { get; set; } = "LOCAL_DB"; // "AI" | "LOCAL_DB"
     public List<string> SuggestedQuestions { get; set; } = new();
     public AssistantActionDto? ActionLink { get; set; }
+    public AssistantLeaveDraftDto? DraftLeaveRequest { get; set; }
+}
+
+public class AssistantLeaveDraftDto
+{
+    public string StartDate { get; set; } = string.Empty; // yyyy-MM-dd
+    public string EndDate { get; set; } = string.Empty;   // yyyy-MM-dd
+    public string Session { get; set; } = "FullDay";      // FullDay / Morning / Afternoon
+    public decimal RequestedDays { get; set; }
+    public decimal RemainingDaysBefore { get; set; }
+    public decimal RemainingDaysAfter { get; set; }
+    public int MaxConcurrentCountInRange { get; set; }
+    public string? SuggestedReason { get; set; }
+    public bool CanSubmit { get; set; }
 }
 
 /// <summary>

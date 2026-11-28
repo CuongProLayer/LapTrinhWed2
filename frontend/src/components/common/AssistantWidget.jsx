@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { assistantApi } from '../../api/assistantApi';
+import { leaveApi } from '../../api/leaveApi';
 import {
   X,
   Send,
@@ -10,7 +11,15 @@ import {
   Database,
   ArrowRight,
   MessageSquare,
-  HelpCircle
+  HelpCircle,
+  CheckCircle2,
+  FileText,
+  Loader2,
+  Calendar,
+  Clock,
+  ShieldCheck,
+  Check,
+  AlertCircle
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -24,9 +33,16 @@ export const AssistantWidget = () => {
   const [messages, setMessages] = useState([]);
   const messagesEndRef = useRef(null);
 
+  // Quản lý trạng thái cho Phiếu nháp xin nghỉ phép (Draft Card)
+  const [draftReasons, setDraftReasons] = useState({});
+  const [submittingIndex, setSubmittingIndex] = useState(null);
+  const [submittedIndices, setSubmittedIndices] = useState(new Set());
+
   // Tự động xóa lịch sử chat khi đăng xuất hoặc đổi tài khoản
   useEffect(() => {
     setMessages([]);
+    setDraftReasons({});
+    setSubmittedIndices(new Set());
     setIsOpen(false);
   }, [user?.id]);
 
@@ -42,7 +58,7 @@ export const AssistantWidget = () => {
   const role = user.role || 'Employee';
   const isManagerOrAdmin = role === 'Manager' || role === 'Admin' || role === 'HR';
 
-  // Quick Chips theo vai trò
+  // Quick Chips theo vai trò (thêm chip mẫu tạo đơn 2 bước)
   const defaultQuickChips = isManagerOrAdmin
     ? [
         'Hôm nay có ai đang nghỉ?',
@@ -51,6 +67,7 @@ export const AssistantWidget = () => {
         '30 ngày tới ngày nào đã kín 3/3?',
       ]
     : [
+        'Tôi muốn xin nghỉ ngày 30/11/2026 lý do việc gia đình',
         'Tôi còn mấy ngày nghỉ năm nay?',
         '30 ngày tới ngày nào đã kín 3/3?',
         'Xem lịch sử đơn của tôi',
@@ -84,6 +101,14 @@ export const AssistantWidget = () => {
       const data = res.data || res;
       setMode(data.mode || 'LOCAL_DB');
 
+      const nextMsgIndex = updatedMessages.length;
+      if (data.draftLeaveRequest && data.draftLeaveRequest.suggestedReason) {
+        setDraftReasons((prev) => ({
+          ...prev,
+          [nextMsgIndex]: data.draftLeaveRequest.suggestedReason,
+        }));
+      }
+
       setMessages((prev) => [
         ...prev,
         {
@@ -92,6 +117,7 @@ export const AssistantWidget = () => {
           mode: data.mode,
           actionLink: data.actionLink,
           suggestedQuestions: data.suggestedQuestions,
+          draftLeaveRequest: data.draftLeaveRequest,
         },
       ]);
     } catch (err) {
@@ -112,6 +138,83 @@ export const AssistantWidget = () => {
   const handleResetChat = () => {
     setMessages([]);
     setInputMessage('');
+    setDraftReasons({});
+    setSubmittedIndices(new Set());
+  };
+
+  // Định dạng ngày hiển thị dd/MM/yyyy
+  const formatDateVN = (dateStr) => {
+    if (!dateStr) return '';
+    try {
+      const clean = dateStr.split('T')[0];
+      const parts = clean.split('-');
+      if (parts.length === 3) {
+        return `${parts[2]}/${parts[1]}/${parts[0]}`;
+      }
+      return dateStr;
+    } catch {
+      return dateStr;
+    }
+  };
+
+  // Xử lý nộp đơn trực tiếp từ Draft Card (bảo vệ chống submit 2 lần)
+  const handleSubmitDraft = async (draft, idx) => {
+    if (submittingIndex !== null || submittedIndices.has(idx)) return;
+    const reason = (draftReasons[idx] ?? draft.suggestedReason ?? '').trim();
+    if (!reason || reason.length < 5) {
+      toast.error('Lý do xin nghỉ không được để trống và phải có ít nhất 5 ký tự.');
+      return;
+    }
+
+    setSubmittingIndex(idx);
+    try {
+      await leaveApi.createRequest({
+        userId: user.id,
+        leaveTypeId: 1, // Quỹ chung 12 ngày duy nhất
+        startDate: draft.startDate,
+        endDate: draft.endDate,
+        session: draft.session,
+        reason,
+        attachmentUrl: '',
+      });
+
+      setSubmittedIndices((prev) => new Set(prev).add(idx));
+      toast.success('Đã gửi đơn xin nghỉ phép thành công!');
+      window.dispatchEvent(new CustomEvent('notification-received'));
+
+      // Thông báo bot xác nhận thành công
+      setMessages((prev) => [
+        ...prev,
+        {
+          sender: 'assistant',
+          text: `🎉 **Đã gửi đơn xin nghỉ phép thành công!**\nĐơn xin nghỉ ngày **${formatDateVN(draft.startDate)}** (${draft.requestedDays} ngày làm việc) của bạn đã được lưu vào hệ thống và gửi đến Quản lý phê duyệt.`,
+          mode: 'LOCAL_DB',
+          actionLink: {
+            label: 'Xem lịch sử đơn của tôi',
+            url: '/employee/my-requests',
+          },
+        },
+      ]);
+    } catch (err) {
+      const msg = err.response?.data?.message || err.response?.data?.errors?.[0] || 'Lỗi khi gửi đơn xin nghỉ phép.';
+      toast.error(msg);
+    } finally {
+      setSubmittingIndex(null);
+    }
+  };
+
+  // Điều hướng sang Form tạo đơn đầy đủ (truyền state)
+  const handleOpenFormWithDraft = (draft, idx) => {
+    const reason = (draftReasons[idx] ?? draft.suggestedReason ?? '').trim();
+    navigate('/employee/create-request', {
+      state: {
+        startDate: draft.startDate,
+        endDate: draft.endDate,
+        session: draft.session,
+        reason,
+      },
+    });
+    setIsOpen(false);
   };
 
   // Helper format văn bản có markdown đơn giản: bold **...**, bullet •, newline
@@ -304,9 +407,129 @@ export const AssistantWidget = () => {
                             }}
                             className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold rounded-xl transition-all cursor-pointer"
                           >
-                            <span>{msg.actionLink.label}</span>
+                            <span>{msg.actionLink.label.replace(/[→->]/g, '').trim()}</span>
                             <ArrowRight className="w-3.5 h-3.5" />
                           </button>
+                        </div>
+                      )}
+
+                      {/* Phiếu nháp đơn nghỉ phép (Draft Card) - Xác nhận 2 bước */}
+                      {msg.draftLeaveRequest && msg.draftLeaveRequest.canSubmit && (
+                        <div className="mt-2.5 p-3.5 bg-gradient-to-br from-amber-50/70 via-white to-blue-50/60 rounded-2xl border border-amber-200 shadow-2xs space-y-3">
+                          {/* Card Header */}
+                          <div className="flex items-center justify-between pb-2 border-b border-amber-100/80">
+                            <div className="flex items-center gap-1.5 text-xs font-bold text-amber-900">
+                              <span className="text-base">📋</span>
+                              <span>Phiếu nháp xin nghỉ phép</span>
+                            </div>
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-100 text-emerald-800 text-[10px] font-bold rounded-full">
+                              <ShieldCheck className="w-3 h-3 text-emerald-600" />
+                              Còn suất ({msg.draftLeaveRequest.maxConcurrentCountInRange}/3 người)
+                            </span>
+                          </div>
+
+                          {/* Chi tiết ngày nghỉ & hạn mức */}
+                          <div className="grid grid-cols-2 gap-2 text-[11px]">
+                            <div className="bg-white/90 p-2 rounded-xl border border-slate-100">
+                              <span className="text-slate-400 block text-[10px]">Thời gian nghỉ</span>
+                              <span className="font-semibold text-slate-800">
+                                {msg.draftLeaveRequest.startDate === msg.draftLeaveRequest.endDate
+                                  ? formatDateVN(msg.draftLeaveRequest.startDate)
+                                  : `${formatDateVN(msg.draftLeaveRequest.startDate)} - ${formatDateVN(msg.draftLeaveRequest.endDate)}`}
+                              </span>
+                            </div>
+
+                            <div className="bg-white/90 p-2 rounded-xl border border-slate-100">
+                              <span className="text-slate-400 block text-[10px]">Ca nghỉ</span>
+                              <span className="font-semibold text-slate-800">
+                                {msg.draftLeaveRequest.session === 'Morning'
+                                  ? 'Ca sáng (0.5 ngày)'
+                                  : msg.draftLeaveRequest.session === 'Afternoon'
+                                  ? 'Ca chiều (0.5 ngày)'
+                                  : 'Cả ngày (1.0 ngày)'}
+                              </span>
+                            </div>
+
+                            <div className="bg-white/90 p-2 rounded-xl border border-slate-100">
+                              <span className="text-slate-400 block text-[10px]">Số ngày tính</span>
+                              <span className="font-semibold text-blue-700">
+                                {msg.draftLeaveRequest.requestedDays} ngày làm việc
+                              </span>
+                            </div>
+
+                            <div className="bg-white/90 p-2 rounded-xl border border-slate-100">
+                              <span className="text-slate-400 block text-[10px]">Quỹ phép sau khi trừ</span>
+                              <span className="font-semibold text-emerald-700">
+                                {msg.draftLeaveRequest.remainingDaysAfter} / 12 ngày
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Nhập/Chỉnh sửa lý do */}
+                          <div className="space-y-1">
+                            <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
+                              Lý do xin nghỉ <span className="text-rose-500">*</span>
+                            </label>
+                            <textarea
+                              rows={2}
+                              disabled={submittedIndices.has(idx) || submittingIndex === idx}
+                              value={
+                                draftReasons[idx] !== undefined
+                                  ? draftReasons[idx]
+                                  : msg.draftLeaveRequest.suggestedReason || ''
+                              }
+                              onChange={(e) =>
+                                setDraftReasons((prev) => ({
+                                  ...prev,
+                                  [idx]: e.target.value,
+                                }))
+                              }
+                              placeholder="Nhập lý do xin nghỉ (tối thiểu 5 ký tự)..."
+                              className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-amber-500 focus:border-amber-500 resize-none disabled:bg-slate-100 disabled:text-slate-500"
+                            />
+                          </div>
+
+                          {/* Nhóm nút bấm xác nhận */}
+                          <div className="pt-1 flex flex-col sm:flex-row gap-2">
+                            {submittedIndices.has(idx) ? (
+                              <div className="w-full py-2 px-3 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5">
+                                <Check className="w-4 h-4 text-emerald-600" />
+                                <span>Đã nộp đơn thành công</span>
+                              </div>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={submittingIndex === idx}
+                                  onClick={() => handleSubmitDraft(msg.draftLeaveRequest, idx)}
+                                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer disabled:opacity-50"
+                                >
+                                  {submittingIndex === idx ? (
+                                    <>
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                      <span>Đang gửi...</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <CheckCircle2 className="w-3.5 h-3.5" />
+                                      <span>Xác nhận gửi đơn</span>
+                                    </>
+                                  )}
+                                </button>
+
+                                <button
+                                  type="button"
+                                  disabled={submittingIndex === idx}
+                                  onClick={() => handleOpenFormWithDraft(msg.draftLeaveRequest, idx)}
+                                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold rounded-xl border border-slate-200 transition-all cursor-pointer"
+                                  title="Mở toàn bộ trang tạo đơn để bổ sung file đính kèm"
+                                >
+                                  <FileText className="w-3.5 h-3.5 text-slate-500" />
+                                  <span>Mở Form (đính kèm)</span>
+                                </button>
+                              </>
+                            )}
+                          </div>
                         </div>
                       )}
                     </div>
