@@ -88,6 +88,15 @@ export const App = () => {
                 <Route path="/admin/holidays" element={<HolidaysManagement />} />
                 <Route path="/admin/audit-logs" element={<AuditLogsManagement />} />
               </Route>
+
+              {/* Alias Redirects chống 404 cho các đường dẫn cũ và biến thể URL */}
+              <Route path="/manager/approvals" element={<Navigate to="/manager/pending-approvals" replace />} />
+              <Route path="/manager/approval" element={<Navigate to="/manager/pending-approvals" replace />} />
+              <Route path="/employee/history" element={<Navigate to="/employee/my-requests" replace />} />
+              <Route path="/employee/requests" element={<Navigate to="/employee/my-requests" replace />} />
+              <Route path="/employee/my-leave-requests" element={<Navigate to="/employee/my-requests" replace />} />
+              <Route path="/employee/create" element={<Navigate to="/employee/create-request" replace />} />
+              <Route path="/manager/calendar" element={<Navigate to="/manager/team-calendar" replace />} />
             </Route>
           </Route>
 

@@ -240,7 +240,7 @@ public class LocalAssistantFallbackService : ILocalAssistantFallbackService
                 Mode = "LOCAL_DB",
                 SuggestedQuestions = GetSuggestedQuestionsForRole(role),
                 ActionLink = (role == UserRoles.Manager || role == UserRoles.Admin || role == UserRoles.HR)
-                    ? new AssistantActionDto { Label = "Mở trang Duyệt đơn →", Url = "/manager/approvals" }
+                    ? new AssistantActionDto { Label = "Mở trang Duyệt đơn →", Url = "/manager/pending-approvals" }
                     : new AssistantActionDto { Label = "Xem lịch sử đơn của tôi →", Url = "/employee/my-requests" }
             };
         }

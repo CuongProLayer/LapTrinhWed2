@@ -5,6 +5,7 @@ import { signalRService } from '../../services/signalRService';
 import { notificationApi } from '../../api/notificationApi';
 import { ChangePasswordModal } from '../common/ChangePasswordModal';
 import { formatRelativeTime } from '../../utils/formatDate';
+import { resolveNotificationRoute } from '../../utils/resolveNotificationRoute';
 import {
   Bell,
   LogOut,
@@ -81,7 +82,8 @@ export const Topbar = ({ onToggleSidebar }) => {
           <div
             onClick={() => {
               toast.dismiss(t.id);
-              if (newNotif.redirectUrl) navigate(newNotif.redirectUrl);
+              const targetUrl = resolveNotificationRoute(newNotif, user?.role);
+              if (targetUrl) navigate(targetUrl);
             }}
             className="flex items-start gap-3 cursor-pointer"
           >
@@ -167,8 +169,9 @@ export const Topbar = ({ onToggleSidebar }) => {
 
     setShowNotifications(false);
 
-    if (n.redirectUrl) {
-      navigate(n.redirectUrl);
+    const targetUrl = resolveNotificationRoute(n, user?.role);
+    if (targetUrl) {
+      navigate(targetUrl);
     }
   };
 
@@ -298,7 +301,7 @@ export const Topbar = ({ onToggleSidebar }) => {
                               <Clock className="w-3 h-3" />
                               {formatRelativeTime(n.createdAt)}
                             </span>
-                            {n.redirectUrl && (
+                            {resolveNotificationRoute(n, user?.role) && (
                               <span className="text-[10px] text-blue-600 font-semibold flex items-center gap-0.5 hover:underline">
                                 Xem ngay <ExternalLink className="w-2.5 h-2.5" />
                               </span>

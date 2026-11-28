@@ -497,7 +497,7 @@ public class LeaveRequestService : ILeaveRequestService
                 $"{user.FullName} ({user.Department}) vừa gửi đơn xin {leaveTypeName} ({calcResult.TotalWorkingDays:0.#} ngày: {dto.StartDate:dd/MM/yyyy} - {dto.EndDate:dd/MM/yyyy}). Lý do: {dto.Reason.Trim()}",
                 "NEW_REQUEST",
                 leaveRequest.Id,
-                "/manager/approvals"
+                "/manager/pending-approvals"
             );
 
             // 2. Gửi thông báo Real-time + Lưu DB cho chính Employee tạo đơn
@@ -738,7 +738,7 @@ public class LeaveRequestService : ILeaveRequestService
                 $"Nhân viên {user?.FullName ?? "Nhân viên"} đã hủy đơn {leaveType?.Name ?? "nghỉ phép"} ({request.StartDate:dd/MM/yyyy} - {request.EndDate:dd/MM/yyyy}).",
                 "CANCELLED",
                 request.Id,
-                "/manager/approvals"
+                "/manager/pending-approvals"
             );
 
             var updated = await _uow.LeaveRequests.GetByIdAsync(request.Id);
