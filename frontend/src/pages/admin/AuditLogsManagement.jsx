@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { adminApi } from '../../api/reportApi';
 import { TableSkeleton } from '../../components/common/LoadingSkeleton';
+import { EmptyState } from '../../components/common/EmptyState';
+import { formatDateTime } from '../../utils/formatDate';
 import {
   ShieldCheck,
   Search,
@@ -91,29 +93,19 @@ export const AuditLogsManagement = () => {
   };
 
   const getActionBadge = (action) => {
-    switch (action) {
-      case 'CREATE_USER':
-      case 'RESTORE_USER':
-      case 'RESTORE_DEPARTMENT':
-      case 'APPROVE_LEAVE':
-      case 'CREATE_HOLIDAY':
-        return 'bg-emerald-50 text-emerald-700 border-emerald-200';
-      case 'DEACTIVATE_USER':
-      case 'DEACTIVATE_DEPARTMENT':
-      case 'REJECT_LEAVE':
-      case 'DELETE_HOLIDAY':
-        return 'bg-rose-50 text-rose-700 border-rose-200';
-      case 'RESET_PASSWORD':
-      case 'CHANGE_PASSWORD':
-      case 'UPDATE_HOLIDAY':
-      case 'UPDATE_USER':
-        return 'bg-amber-50 text-amber-700 border-amber-200';
-      case 'INITIALIZE_YEAR_BALANCE':
-      case 'CANCEL_LEAVE':
-        return 'bg-blue-50 text-blue-700 border-blue-200';
-      default:
-        return 'bg-slate-100 text-slate-700 border-slate-200';
+    if (action?.includes('APPROVE') || action?.includes('RESTORE')) {
+      return 'bg-emerald-50 text-emerald-700 border-emerald-200';
     }
+    if (action?.includes('REJECT') || action?.includes('DEACTIVATE') || action?.includes('DELETE')) {
+      return 'bg-rose-50 text-rose-700 border-rose-200';
+    }
+    if (action?.includes('PASSWORD')) {
+      return 'bg-amber-50 text-amber-700 border-amber-200';
+    }
+    if (action?.includes('INITIALIZE') || action?.includes('CREATE')) {
+      return 'bg-blue-50 text-blue-700 border-blue-200';
+    }
+    return 'bg-slate-50 text-slate-700 border-slate-200';
   };
 
   return (
@@ -121,21 +113,24 @@ export const AuditLogsManagement = () => {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-50 border border-indigo-100 text-indigo-700 text-xs font-bold mb-2">
-            <ShieldCheck className="w-3.5 h-3.5" />
-            An toàn dữ liệu & Truy vết bảo mật
+          <div className="flex items-center gap-2">
+            <span className="p-2 bg-blue-100 text-blue-700 rounded-xl">
+              <ShieldCheck className="w-5 h-5" />
+            </span>
+            <h1 className="text-2xl font-bold text-slate-800 tracking-tight">
+              Nhật ký hệ thống (Audit Logs)
+            </h1>
           </div>
-          <h1 className="text-2xl font-bold text-slate-800 tracking-tight">Nhật ký Hệ thống (Audit Log)</h1>
           <p className="text-sm text-slate-500 mt-1">
-            Ghi nhận tự động toàn bộ thao tác nhạy cảm: quản trị nhân sự, duyệt đơn nghỉ, cập nhật quỹ phép và cấu hình hệ thống.
+            Ghi nhận tự động toàn bộ thao tác nhạy cảm, cấp phát mật khẩu, phê duyệt đơn và thay đổi trạng thái.
           </p>
         </div>
 
         <button
           onClick={fetchLogs}
-          className="inline-flex items-center gap-2 px-4 py-2.5 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-semibold text-sm rounded-xl shadow-xs transition-all cursor-pointer"
+          className="inline-flex items-center gap-2 px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-xl transition-all self-start sm:self-auto cursor-pointer"
         >
-          <RotateCcw className="w-4 h-4 text-slate-500" />
+          <RotateCcw className="w-3.5 h-3.5" />
           Làm mới
         </button>
       </div>
@@ -212,16 +207,15 @@ export const AuditLogsManagement = () => {
             <button
               type="button"
               onClick={handleResetFilters}
-              className="px-4 py-2 text-xs font-bold text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
+              className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
             >
               Đặt lại bộ lọc
             </button>
             <button
               type="submit"
-              className="inline-flex items-center gap-2 px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer"
+              className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer"
             >
-              <Filter className="w-3.5 h-3.5" />
-              Áp dụng lọc ({totalCount} bản ghi)
+              Tìm kiếm
             </button>
           </div>
         </form>
@@ -231,29 +225,25 @@ export const AuditLogsManagement = () => {
       <div className="bg-white rounded-3xl border border-slate-100 overflow-hidden shadow-xs">
         {loading ? (
           <div className="p-6">
-            <TableSkeleton rows={6} cols={6} />
+            <TableSkeleton rows={8} cols={6} />
           </div>
         ) : logs.length === 0 ? (
-          <div className="text-center py-16 px-4">
-            <div className="w-14 h-14 mx-auto rounded-2xl bg-slate-50 border border-slate-100 flex items-center justify-center text-slate-400 mb-3">
-              <Activity className="w-7 h-7" />
-            </div>
-            <h3 className="text-base font-bold text-slate-800">Không có nhật ký nào</h3>
-            <p className="text-sm text-slate-500 max-w-sm mx-auto mt-1">
-              Không tìm thấy thao tác hệ thống nào phù hợp với bộ lọc tìm kiếm hiện tại.
-            </p>
-          </div>
+          <EmptyState
+            icon={ShieldCheck}
+            title="Không có nhật ký nào"
+            message="Không tìm thấy thao tác hệ thống nào phù hợp với bộ lọc tìm kiếm hiện tại."
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-50/80 text-xs font-bold uppercase text-slate-400 border-b border-slate-100">
                 <tr>
-                  <th className="py-3.5 px-6">Thời gian</th>
-                  <th className="py-3.5 px-4">Người thực hiện</th>
-                  <th className="py-3.5 px-4">Hành động</th>
-                  <th className="py-3.5 px-4">Đối tượng</th>
-                  <th className="py-3.5 px-6">Mô tả chi tiết</th>
-                  <th className="py-3.5 px-4 text-right">IP Address</th>
+                  <th className="py-3.5 px-6 whitespace-nowrap">Thời gian</th>
+                  <th className="py-3.5 px-4 whitespace-nowrap">Người thực hiện</th>
+                  <th className="py-3.5 px-4 whitespace-nowrap">Hành động</th>
+                  <th className="py-3.5 px-4 whitespace-nowrap">Đối tượng</th>
+                  <th className="py-3.5 px-6 min-w-[260px]">Mô tả chi tiết</th>
+                  <th className="py-3.5 px-4 text-right whitespace-nowrap">IP Address</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -263,14 +253,7 @@ export const AuditLogsManagement = () => {
                     <td className="py-4 px-6 whitespace-nowrap">
                       <div className="flex items-center gap-2 text-slate-700 font-semibold text-xs">
                         <Clock className="w-3.5 h-3.5 text-slate-400" />
-                        {new Date(log.createdAt).toLocaleString('vi-VN', {
-                          day: '2-digit',
-                          month: '2-digit',
-                          year: 'numeric',
-                          hour: '2-digit',
-                          minute: '2-digit',
-                          second: '2-digit',
-                        })}
+                        {formatDateTime(log.createdAt)}
                       </div>
                     </td>
 
@@ -300,26 +283,26 @@ export const AuditLogsManagement = () => {
                       </span>
                     </td>
 
-                    {/* Entity */}
+                    {/* Target */}
                     <td className="py-4 px-4 whitespace-nowrap">
-                      <div className="font-semibold text-slate-700 text-xs flex items-center gap-1.5">
-                        <Layers className="w-3.5 h-3.5 text-slate-400" />
-                        <span>{log.entityName}</span>
-                        {log.entityId > 0 && (
-                          <span className="font-mono text-blue-600 font-bold">#{log.entityId}</span>
-                        )}
+                      <div className="text-xs font-semibold text-slate-700">
+                        {log.targetEntity || '-'}
                       </div>
+                      {log.targetId && (
+                        <span className="text-[10px] font-mono text-slate-400">
+                          #{log.targetId}
+                        </span>
+                      )}
                     </td>
 
-                    {/* Details */}
-                    <td className="py-4 px-6 text-xs text-slate-600 font-medium max-w-md">
-                      {log.details || 'Thao tác hoàn tất'}
+                    {/* Description */}
+                    <td className="py-4 px-6 min-w-[260px] text-xs text-slate-600">
+                      <p className="line-clamp-2 leading-relaxed">{log.description || '-'}</p>
                     </td>
 
-                    {/* IP */}
+                    {/* IP Address */}
                     <td className="py-4 px-4 text-right whitespace-nowrap">
-                      <span className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md">
-                        <Globe className="w-3 h-3 text-slate-400" />
+                      <span className="font-mono text-[11px] text-slate-400 bg-slate-50 px-2 py-1 rounded-md border border-slate-100">
                         {log.ipAddress || '127.0.0.1'}
                       </span>
                     </td>
@@ -330,29 +313,26 @@ export const AuditLogsManagement = () => {
           </div>
         )}
 
-        {/* Pagination Footer */}
+        {/* Pagination */}
         {totalPages > 1 && (
-          <div className="flex items-center justify-between px-6 py-4 border-t border-slate-100 bg-slate-50/50">
-            <span className="text-xs text-slate-500 font-medium">
-              Trang <span className="font-bold text-slate-800">{page}</span> / {totalPages} (Tổng {totalCount} bản ghi)
+          <div className="p-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+            <span>
+              Trang {page} / {totalPages} (Tổng {totalCount} bản ghi nhật ký)
             </span>
-
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1">
               <button
                 disabled={page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="inline-flex items-center gap-1 px-3 py-1.5 bg-white border border-slate-200 text-slate-700 text-xs font-bold rounded-lg disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50 cursor-pointer"
+                onClick={() => setPage((p) => p - 1)}
+                className="p-1.5 rounded-lg border border-slate-200 disabled:opacity-40 hover:bg-slate-100 cursor-pointer"
               >
-                <ChevronLeft className="w-3.5 h-3.5" />
-                Trước
+                <ChevronLeft className="w-4 h-4" />
               </button>
               <button
                 disabled={page >= totalPages}
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                className="inline-flex items-center gap-1 px-3 py-1.5 bg-white border border-slate-200 text-slate-700 text-xs font-bold rounded-lg disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50 cursor-pointer"
+                onClick={() => setPage((p) => p + 1)}
+                className="p-1.5 rounded-lg border border-slate-200 disabled:opacity-40 hover:bg-slate-100 cursor-pointer"
               >
-                Sau
-                <ChevronRight className="w-3.5 h-3.5" />
+                <ChevronRight className="w-4 h-4" />
               </button>
             </div>
           </div>
@@ -361,5 +341,3 @@ export const AuditLogsManagement = () => {
     </div>
   );
 };
-
-export default AuditLogsManagement;

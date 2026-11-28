@@ -6,7 +6,10 @@ import { TableSkeleton } from '../../components/common/LoadingSkeleton';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { Modal } from '../../components/common/Modal';
 import { YearSelector } from '../../components/common/YearSelector';
-import { Check, X, FileText, Search, User, Filter, MessageSquare } from 'lucide-react';
+import { EmptyState } from '../../components/common/EmptyState';
+import { AttachmentPreviewModal } from '../../components/common/AttachmentPreviewModal';
+import { formatDate } from '../../utils/formatDate';
+import { Check, X, FileText, Search, User, Filter, MessageSquare, Loader2, CheckSquare } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 export const PendingApprovals = () => {
@@ -25,6 +28,9 @@ export const PendingApprovals = () => {
   const [rejectTarget, setRejectTarget] = useState(null);
   const [rejectNote, setRejectNote] = useState('');
   const [rejecting, setRejecting] = useState(false);
+
+  // Attachment Preview Modal
+  const [previewAttachmentUrl, setPreviewAttachmentUrl] = useState(null);
 
   useEffect(() => {
     fetchRequests();
@@ -99,7 +105,7 @@ export const PendingApprovals = () => {
 
       {/* Filter Bar */}
       <div className="bg-white rounded-2xl border border-slate-100 p-4 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-xs">
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1 overflow-x-auto w-full sm:w-auto">
           {[
             { label: 'Cần duyệt (Pending)', val: 'Pending' },
             { label: 'Đã duyệt', val: 'Approved' },
@@ -145,40 +151,41 @@ export const PendingApprovals = () => {
             <TableSkeleton rows={5} cols={7} />
           </div>
         ) : requests.length === 0 ? (
-          <div className="py-16 text-center text-slate-400 text-sm">
-            Không có đơn nghỉ phép nào trong mục này.
-          </div>
+          <EmptyState
+            icon={CheckSquare}
+            title="Không có đơn xin nghỉ nào"
+            message="Hiện không có đơn xin nghỉ phép nào cần xử lý trong danh mục này."
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-50/80 text-xs font-bold uppercase text-slate-400 border-b border-slate-100">
                 <tr>
-                  <th className="py-3.5 px-6">Mã đơn</th>
-                  <th className="py-3.5 px-4">Nhân viên</th>
-                  <th className="py-3.5 px-4">Phòng ban</th>
-                  <th className="py-3.5 px-4">Thời gian & Ca</th>
+                  <th className="py-3.5 px-6 whitespace-nowrap">Mã đơn</th>
+                  <th className="py-3.5 px-4 whitespace-nowrap">Nhân viên</th>
+                  <th className="py-3.5 px-4 whitespace-nowrap">Phòng ban</th>
+                  <th className="py-3.5 px-4 whitespace-nowrap">Thời gian & Ca</th>
                   <th className="py-3.5 px-4 min-w-[220px]">Lý do xin nghỉ</th>
-                  <th className="py-3.5 px-4">Trạng thái</th>
-                  <th className="py-3.5 px-6 text-right">Phê duyệt</th>
+                  <th className="py-3.5 px-4 whitespace-nowrap">Trạng thái</th>
+                  <th className="py-3.5 px-6 text-right whitespace-nowrap">Phê duyệt</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {requests.map((r) => (
                   <tr key={r.id} className="hover:bg-slate-50/50 transition-colors">
-                    <td className="py-4 px-6 font-mono font-bold text-slate-700">
+                    <td className="py-4 px-6 font-mono font-bold text-slate-700 whitespace-nowrap">
                       {r.code || `LR-${r.id}`}
                     </td>
-                    <td className="py-4 px-4">
+                    <td className="py-4 px-4 whitespace-nowrap">
                       <div className="font-bold text-slate-800">{r.employeeName}</div>
                       <span className="text-[11px] text-slate-400">{r.employeeCode}</span>
                     </td>
-                    <td className="py-4 px-4 text-xs font-semibold text-slate-600">
+                    <td className="py-4 px-4 text-xs font-semibold text-slate-600 whitespace-nowrap">
                       {r.department}
                     </td>
-                    <td className="py-4 px-4">
+                    <td className="py-4 px-4 whitespace-nowrap">
                       <div className="font-semibold text-slate-800">
-                        {new Date(r.startDate).toLocaleDateString('vi-VN')} &rarr;{' '}
-                        {new Date(r.endDate).toLocaleDateString('vi-VN')}
+                        {formatDate(r.startDate)} &rarr; {formatDate(r.endDate)}
                       </div>
                       <span className="text-xs text-blue-600 font-bold">
                         {r.totalDays} ngày ({r.session === 'FullDay' ? 'Cả ngày' : r.session === 'Morning' ? 'Sáng' : 'Chiều'})
@@ -187,21 +194,20 @@ export const PendingApprovals = () => {
                     <td className="py-4 px-4 min-w-[220px] max-w-sm">
                       <p className="text-xs sm:text-sm font-medium text-slate-800 line-clamp-2" title={r.reason}>{r.reason}</p>
                       {r.attachmentUrl && (
-                        <a
-                          href={`http://localhost:5136${r.attachmentUrl}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-[11px] text-blue-600 hover:underline mt-1 font-semibold"
+                        <button
+                          type="button"
+                          onClick={() => setPreviewAttachmentUrl(r.attachmentUrl)}
+                          className="inline-flex items-center gap-1 text-[11px] text-blue-600 hover:text-blue-800 hover:underline mt-1 font-semibold cursor-pointer"
                         >
                           <FileText className="w-3.5 h-3.5" />
                           Xem minh chứng
-                        </a>
+                        </button>
                       )}
                     </td>
-                    <td className="py-4 px-4">
+                    <td className="py-4 px-4 whitespace-nowrap">
                       <Badge status={r.status} />
                     </td>
-                    <td className="py-4 px-6 text-right">
+                    <td className="py-4 px-6 text-right whitespace-nowrap">
                       {r.status === 'Pending' ? (
                         <div className="inline-flex items-center gap-2">
                           <button
@@ -247,6 +253,13 @@ export const PendingApprovals = () => {
         loading={approving}
       />
 
+      {/* Attachment Preview Modal */}
+      <AttachmentPreviewModal
+        isOpen={!!previewAttachmentUrl}
+        onClose={() => setPreviewAttachmentUrl(null)}
+        attachmentUrl={previewAttachmentUrl}
+      />
+
       {/* Modal Reject (Bắt buộc có ReviewNote) */}
       <Modal
         isOpen={!!rejectTarget}
@@ -269,7 +282,7 @@ export const PendingApprovals = () => {
               value={rejectNote}
               onChange={(e) => setRejectNote(e.target.value)}
               placeholder="Nhập lý do từ chối để thông báo cho nhân viên..."
-              className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-rose-500"
+              className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-rose-500 font-medium"
             />
           </div>
 
@@ -284,8 +297,9 @@ export const PendingApprovals = () => {
             <button
               type="submit"
               disabled={rejecting}
-              className="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm rounded-xl transition-all disabled:opacity-50 cursor-pointer"
+              className="inline-flex items-center gap-2 px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm rounded-xl transition-all disabled:opacity-50 cursor-pointer shadow-xs"
             >
+              {rejecting && <Loader2 className="w-4 h-4 animate-spin" />}
               {rejecting ? 'Đang từ chối...' : 'Xác nhận từ chối'}
             </button>
           </div>

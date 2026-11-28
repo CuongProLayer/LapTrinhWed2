@@ -4,7 +4,9 @@ import { TableSkeleton } from '../../components/common/LoadingSkeleton';
 import { Modal } from '../../components/common/Modal';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { YearSelector } from '../../components/common/YearSelector';
-import { CalendarCheck, Plus, Pencil, Trash2 } from 'lucide-react';
+import { EmptyState } from '../../components/common/EmptyState';
+import { formatDate } from '../../utils/formatDate';
+import { CalendarCheck, Plus, Pencil, Trash2, Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 export const HolidaysManagement = () => {
@@ -145,30 +147,38 @@ export const HolidaysManagement = () => {
           <div className="p-6">
             <TableSkeleton rows={4} cols={5} />
           </div>
+        ) : holidays.length === 0 ? (
+          <EmptyState
+            icon={CalendarCheck}
+            title="Chưa có ngày lễ nào"
+            message={`Không có ngày lễ nào được thiết lập cho năm ${selectedYear || 'đã chọn'}.`}
+            actionText="Thêm ngày lễ mới"
+            onAction={handleOpenAdd}
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-50/80 text-xs font-bold uppercase text-slate-400 border-b border-slate-100">
                 <tr>
-                  <th className="py-3.5 px-6">Tên ngày lễ</th>
-                  <th className="py-3.5 px-4">Ngày diễn ra</th>
-                  <th className="py-3.5 px-4">Áp dụng</th>
-                  <th className="py-3.5 px-4">Ghi chú</th>
-                  <th className="py-3.5 px-6 text-right">Thao tác</th>
+                  <th className="py-3.5 px-6 whitespace-nowrap">Tên ngày lễ</th>
+                  <th className="py-3.5 px-4 whitespace-nowrap">Ngày diễn ra</th>
+                  <th className="py-3.5 px-4 whitespace-nowrap">Áp dụng</th>
+                  <th className="py-3.5 px-4 min-w-[200px]">Ghi chú</th>
+                  <th className="py-3.5 px-6 text-right whitespace-nowrap">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {holidays.map((h) => (
                   <tr key={h.id} className="hover:bg-slate-50/50 transition-colors">
-                    <td className="py-4 px-6 font-bold text-slate-800">{h.name}</td>
-                    <td className="py-4 px-4 font-semibold text-blue-600">
-                      {new Date(h.date).toLocaleDateString('vi-VN')}
+                    <td className="py-4 px-6 font-bold text-slate-800 whitespace-nowrap">{h.name}</td>
+                    <td className="py-4 px-4 font-semibold text-blue-600 whitespace-nowrap">
+                      {formatDate(h.date)}
                     </td>
-                    <td className="py-4 px-4 text-xs font-semibold text-slate-600">
+                    <td className="py-4 px-4 text-xs font-semibold text-slate-600 whitespace-nowrap">
                       {h.year ? `Chỉ năm ${h.year}` : 'Hàng năm'}
                     </td>
                     <td className="py-4 px-4 text-xs text-slate-500">{h.note || 'N/A'}</td>
-                    <td className="py-4 px-6 text-right space-x-2">
+                    <td className="py-4 px-6 text-right space-x-2 whitespace-nowrap">
                       <button
                         onClick={() => handleOpenEdit(h)}
                         className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors cursor-pointer"
@@ -209,7 +219,7 @@ export const HolidaysManagement = () => {
               value={formData.name}
               onChange={(e) => setFormData({ ...formData, name: e.target.value })}
               placeholder="VD: Ngày Quốc khánh"
-              className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 font-medium"
             />
           </div>
 
@@ -223,7 +233,7 @@ export const HolidaysManagement = () => {
                 required
                 value={formData.date}
                 onChange={(e) => setFormData({ ...formData, date: e.target.value })}
-                className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+                className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 font-medium"
               />
             </div>
 
@@ -236,7 +246,7 @@ export const HolidaysManagement = () => {
                 value={formData.year}
                 onChange={(e) => setFormData({ ...formData, year: e.target.value })}
                 placeholder="2026"
-                className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+                className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 font-medium"
               />
             </div>
           </div>
@@ -249,7 +259,7 @@ export const HolidaysManagement = () => {
               rows={2}
               value={formData.note}
               onChange={(e) => setFormData({ ...formData, note: e.target.value })}
-              className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 font-medium"
             />
           </div>
 
@@ -257,15 +267,16 @@ export const HolidaysManagement = () => {
             <button
               type="button"
               onClick={() => setIsModalOpen(false)}
-              className="px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-xl"
+              className="px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
             >
               Hủy
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-xl disabled:opacity-50"
+              className="inline-flex items-center gap-2 px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-xl disabled:opacity-50 cursor-pointer shadow-xs"
             >
+              {saving && <Loader2 className="w-4 h-4 animate-spin" />}
               {saving ? 'Đang lưu...' : 'Lưu ngày lễ'}
             </button>
           </div>

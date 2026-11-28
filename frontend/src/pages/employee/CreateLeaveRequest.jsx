@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { leaveApi } from '../../api/leaveApi';
-import { Calculator, Upload, CheckCircle2, AlertCircle, FileText, X, Sparkles } from 'lucide-react';
+import { Calculator, Upload, CheckCircle2, AlertCircle, FileText, X, Sparkles, Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 export const CreateLeaveRequest = () => {
@@ -473,7 +473,7 @@ export const CreateLeaveRequest = () => {
           )}
         </div>
 
-        {/* Submit button */}
+        {/* Submit button with spinner & anti-double submit */}
         <div className="pt-4 flex items-center justify-end gap-3 border-t border-slate-100">
           <button
             type="button"
@@ -487,6 +487,7 @@ export const CreateLeaveRequest = () => {
             disabled={isSubmitDisabled}
             className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-xl shadow-md shadow-blue-500/20 flex items-center gap-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
+            {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
             {submitting ? 'Đang gửi...' : 'Nộp đơn xin nghỉ'}
           </button>
         </div>

@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ProtectedRoute } from './routes/ProtectedRoute';
 import { MainLayout } from './components/layout/MainLayout';
+import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { Toaster } from 'react-hot-toast';
 
 // Pages
@@ -18,6 +19,7 @@ import { DepartmentsManagement } from './pages/admin/DepartmentsManagement';
 import { LeaveTypesManagement } from './pages/admin/LeaveTypesManagement';
 import { HolidaysManagement } from './pages/admin/HolidaysManagement';
 import { AuditLogsManagement } from './pages/admin/AuditLogsManagement';
+import { Forbidden } from './pages/common/Forbidden';
 import { NotFound } from './pages/common/NotFound';
 
 // Root redirect based on role
@@ -39,24 +41,26 @@ const RootRedirect = () => {
 
 export const App = () => {
   return (
-    <BrowserRouter>
-      <AuthProvider>
-        <Toaster
-          position="top-right"
-          toastOptions={{
-            duration: 3500,
-            style: {
-              borderRadius: '16px',
-              background: '#1e293b',
-              color: '#fff',
-              fontSize: '13px',
-              padding: '12px 16px',
-            },
-          }}
-        />
-        <Routes>
-          {/* Public */}
-          <Route path="/login" element={<Login />} />
+    <ErrorBoundary>
+      <BrowserRouter>
+        <AuthProvider>
+          <Toaster
+            position="top-center"
+            toastOptions={{
+              duration: 3500,
+              style: {
+                borderRadius: '16px',
+                background: '#1e293b',
+                color: '#fff',
+                fontSize: '13px',
+                padding: '12px 16px',
+              },
+            }}
+          />
+          <Routes>
+            {/* Public */}
+            <Route path="/login" element={<Login />} />
+            <Route path="/403" element={<Forbidden />} />
 
           {/* Root redirect */}
           <Route path="/" element={<RootRedirect />} />
@@ -92,7 +96,8 @@ export const App = () => {
         </Routes>
       </AuthProvider>
     </BrowserRouter>
-  );
+  </ErrorBoundary>
+);
 };
 
 export default App;

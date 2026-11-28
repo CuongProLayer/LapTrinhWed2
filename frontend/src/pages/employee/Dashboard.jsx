@@ -5,6 +5,8 @@ import { leaveApi } from '../../api/leaveApi';
 import { Badge } from '../../components/common/Badge';
 import { Skeleton } from '../../components/common/LoadingSkeleton';
 import { YearSelector } from '../../components/common/YearSelector';
+import { EmptyState } from '../../components/common/EmptyState';
+import { formatDate } from '../../utils/formatDate';
 import { CalendarPlus, CalendarCheck, Clock, CheckCircle2, History, AlertCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -184,38 +186,39 @@ export const EmployeeDashboard = () => {
             <Skeleton className="h-12 w-full rounded-xl" />
           </div>
         ) : recentRequests.length === 0 ? (
-          <div className="py-8 text-center text-slate-400 text-sm">
-            Bạn chưa có đơn xin nghỉ phép nào.
-          </div>
+          <EmptyState
+            icon={CalendarCheck}
+            title="Chưa có đơn xin nghỉ nào"
+            message="Bạn chưa tạo đơn xin nghỉ phép nào trong năm nay."
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-50/80 text-xs font-bold uppercase text-slate-400 border-b border-slate-100">
                 <tr>
-                  <th className="py-3 px-4">Mã đơn</th>
-                  <th className="py-3 px-4">Loại phép</th>
-                  <th className="py-3 px-4">Khoảng thời gian</th>
-                  <th className="py-3 px-4">Số ngày</th>
-                  <th className="py-3 px-4">Trạng thái</th>
+                  <th className="py-3 px-4 whitespace-nowrap">Mã đơn</th>
+                  <th className="py-3 px-4 whitespace-nowrap">Loại phép</th>
+                  <th className="py-3 px-4 whitespace-nowrap">Khoảng thời gian</th>
+                  <th className="py-3 px-4 whitespace-nowrap">Số ngày</th>
+                  <th className="py-3 px-4 whitespace-nowrap">Trạng thái</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {recentRequests.map((r) => (
                   <tr key={r.id} className="hover:bg-slate-50/50 transition-colors">
-                    <td className="py-3 px-4 font-mono font-semibold text-slate-700">
+                    <td className="py-3 px-4 font-mono font-semibold text-slate-700 whitespace-nowrap">
                       {r.code || `LR-${r.id}`}
                     </td>
-                    <td className="py-3 px-4 font-medium text-slate-800">
-                      {r.leaveTypeName || 'Phép năm'}
+                    <td className="py-3 px-4 font-medium text-slate-800 whitespace-nowrap">
+                      {r.leaveTypeName || 'Quỹ chung 12 ngày'}
                     </td>
-                    <td className="py-3 px-4 text-slate-600">
-                      {new Date(r.startDate).toLocaleDateString('vi-VN')} -{' '}
-                      {new Date(r.endDate).toLocaleDateString('vi-VN')}
+                    <td className="py-3 px-4 text-slate-600 whitespace-nowrap">
+                      {formatDate(r.startDate)} - {formatDate(r.endDate)}
                     </td>
-                    <td className="py-3 px-4 font-bold text-slate-800">
+                    <td className="py-3 px-4 font-bold text-slate-800 whitespace-nowrap">
                       {r.totalDays} ngày ({r.session === 'FullDay' ? 'Cả ngày' : r.session === 'Morning' ? 'Sáng' : 'Chiều'})
                     </td>
-                    <td className="py-3 px-4">
+                    <td className="py-3 px-4 whitespace-nowrap">
                       <Badge status={r.status} />
                     </td>
                   </tr>

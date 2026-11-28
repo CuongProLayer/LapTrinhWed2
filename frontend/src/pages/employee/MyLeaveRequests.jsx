@@ -6,7 +6,10 @@ import { TableSkeleton } from '../../components/common/LoadingSkeleton';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { Modal } from '../../components/common/Modal';
 import { YearSelector } from '../../components/common/YearSelector';
-import { Search, Filter, Ban, Eye, FileText, ChevronLeft, ChevronRight } from 'lucide-react';
+import { EmptyState } from '../../components/common/EmptyState';
+import { AttachmentPreviewModal } from '../../components/common/AttachmentPreviewModal';
+import { formatDate, formatDateTime } from '../../utils/formatDate';
+import { Search, Ban, Eye, FileText, ChevronLeft, ChevronRight, CalendarCheck } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 export const MyLeaveRequests = () => {
@@ -26,6 +29,9 @@ export const MyLeaveRequests = () => {
   const [selectedRequest, setSelectedRequest] = useState(null);
   const [cancelTargetId, setCancelTargetId] = useState(null);
   const [cancelling, setCancelling] = useState(false);
+
+  // Attachment Preview Modal
+  const [previewAttachmentUrl, setPreviewAttachmentUrl] = useState(null);
 
   useEffect(() => {
     fetchRequests();
@@ -149,27 +155,29 @@ export const MyLeaveRequests = () => {
             <TableSkeleton rows={5} cols={6} />
           </div>
         ) : requests.length === 0 ? (
-          <div className="py-16 text-center text-slate-400 text-sm">
-            Không tìm thấy đơn xin nghỉ phép nào.
-          </div>
+          <EmptyState
+            icon={CalendarCheck}
+            title="Không tìm thấy đơn xin nghỉ phép nào"
+            message="Chưa có bản ghi đơn xin nghỉ phép nào phù hợp với bộ lọc hiện tại."
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-50/80 text-xs font-bold uppercase text-slate-400 border-b border-slate-100">
                 <tr>
-                  <th className="py-3.5 px-6">Mã đơn</th>
+                  <th className="py-3.5 px-6 whitespace-nowrap">Mã đơn</th>
                   <th className="py-3.5 px-4 min-w-[200px]">Lý do xin nghỉ</th>
-                  <th className="py-3.5 px-4">Thời gian nghỉ</th>
-                  <th className="py-3.5 px-4">Số ngày</th>
-                  <th className="py-3.5 px-4">Trạng thái</th>
-                  <th className="py-3.5 px-4">Ngày tạo</th>
-                  <th className="py-3.5 px-6 text-right">Hành động</th>
+                  <th className="py-3.5 px-4 whitespace-nowrap">Thời gian nghỉ</th>
+                  <th className="py-3.5 px-4 whitespace-nowrap">Số ngày</th>
+                  <th className="py-3.5 px-4 whitespace-nowrap">Trạng thái</th>
+                  <th className="py-3.5 px-4 whitespace-nowrap">Ngày tạo</th>
+                  <th className="py-3.5 px-6 text-right whitespace-nowrap">Hành động</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {requests.map((r) => (
                   <tr key={r.id} className="hover:bg-slate-50/50 transition-colors">
-                    <td className="py-4 px-6 font-mono font-bold text-slate-700">
+                    <td className="py-4 px-6 font-mono font-bold text-slate-700 whitespace-nowrap">
                       {r.code || `LR-${r.id}`}
                     </td>
                     <td className="py-4 px-4 font-medium text-slate-800">
@@ -177,23 +185,22 @@ export const MyLeaveRequests = () => {
                         {r.reason}
                       </p>
                     </td>
-                    <td className="py-4 px-4 text-slate-600 font-medium">
-                      {new Date(r.startDate).toLocaleDateString('vi-VN')} &rarr;{' '}
-                      {new Date(r.endDate).toLocaleDateString('vi-VN')}
+                    <td className="py-4 px-4 text-slate-600 font-medium whitespace-nowrap">
+                      {formatDate(r.startDate)} &rarr; {formatDate(r.endDate)}
                     </td>
-                    <td className="py-4 px-4 font-bold text-slate-800">
+                    <td className="py-4 px-4 font-bold text-slate-800 whitespace-nowrap">
                       {r.totalDays} ngày
                       <span className="block text-[11px] font-normal text-slate-400">
                         {r.session === 'FullDay' ? 'Cả ngày' : r.session === 'Morning' ? 'Sáng' : 'Chiều'}
                       </span>
                     </td>
-                    <td className="py-4 px-4">
+                    <td className="py-4 px-4 whitespace-nowrap">
                       <Badge status={r.status} />
                     </td>
-                    <td className="py-4 px-4 text-xs text-slate-500">
-                      {new Date(r.createdAt).toLocaleDateString('vi-VN')}
+                    <td className="py-4 px-4 text-xs text-slate-500 whitespace-nowrap">
+                      {formatDate(r.createdAt)}
                     </td>
-                    <td className="py-4 px-6 text-right space-x-2">
+                    <td className="py-4 px-6 text-right space-x-2 whitespace-nowrap">
                       <button
                         onClick={() => setSelectedRequest(r)}
                         className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors cursor-pointer"
@@ -227,14 +234,14 @@ export const MyLeaveRequests = () => {
               <button
                 disabled={page <= 1}
                 onClick={() => setPage((p) => p - 1)}
-                className="p-1.5 rounded-lg border border-slate-200 disabled:opacity-40 hover:bg-slate-100"
+                className="p-1.5 rounded-lg border border-slate-200 disabled:opacity-40 hover:bg-slate-100 cursor-pointer"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
               <button
                 disabled={page >= totalPages}
                 onClick={() => setPage((p) => p + 1)}
-                className="p-1.5 rounded-lg border border-slate-200 disabled:opacity-40 hover:bg-slate-100"
+                className="p-1.5 rounded-lg border border-slate-200 disabled:opacity-40 hover:bg-slate-100 cursor-pointer"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
@@ -258,17 +265,17 @@ export const MyLeaveRequests = () => {
               </div>
               <div>
                 <span className="text-xs text-slate-400">Loại phép</span>
-                <p className="font-bold text-slate-800 mt-1">{selectedRequest.leaveTypeName}</p>
+                <p className="font-bold text-slate-800 mt-1">{selectedRequest.leaveTypeName || 'Quỹ chung 12 ngày/năm'}</p>
               </div>
               <div>
                 <span className="text-xs text-slate-400">Thời gian nghỉ</span>
                 <p className="font-semibold text-slate-800 mt-1">
-                  {new Date(selectedRequest.startDate).toLocaleDateString('vi-VN')} - {new Date(selectedRequest.endDate).toLocaleDateString('vi-VN')}
+                  {formatDate(selectedRequest.startDate)} - {formatDate(selectedRequest.endDate)}
                 </p>
               </div>
               <div>
                 <span className="text-xs text-slate-400">Số ngày tính phép</span>
-                <p className="font-bold text-blue-600 mt-1">{selectedRequest.totalDays} ngày ({selectedRequest.session})</p>
+                <p className="font-bold text-blue-600 mt-1">{selectedRequest.totalDays} ngày ({selectedRequest.session === 'FullDay' ? 'Cả ngày' : selectedRequest.session === 'Morning' ? 'Sáng' : 'Chiều'})</p>
               </div>
             </div>
 
@@ -290,21 +297,27 @@ export const MyLeaveRequests = () => {
               <div>
                 <span className="text-xs text-slate-400">Tài liệu minh chứng</span>
                 <div className="mt-2">
-                  <a
-                    href={`http://localhost:5136${selectedRequest.attachmentUrl}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-2 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-blue-600 rounded-xl text-xs font-semibold transition-colors"
+                  <button
+                    type="button"
+                    onClick={() => setPreviewAttachmentUrl(selectedRequest.attachmentUrl)}
+                    className="inline-flex items-center gap-2 px-3.5 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl text-xs font-bold transition-colors cursor-pointer"
                   >
-                    <FileText className="w-4 h-4" />
-                    Xem file đính kèm
-                  </a>
+                    <FileText className="w-4 h-4 text-blue-600" />
+                    Xem tài liệu minh chứng
+                  </button>
                 </div>
               </div>
             )}
           </div>
         )}
       </Modal>
+
+      {/* Attachment Preview Modal */}
+      <AttachmentPreviewModal
+        isOpen={!!previewAttachmentUrl}
+        onClose={() => setPreviewAttachmentUrl(null)}
+        attachmentUrl={previewAttachmentUrl}
+      />
 
       {/* Confirm Cancel Dialog */}
       <ConfirmDialog

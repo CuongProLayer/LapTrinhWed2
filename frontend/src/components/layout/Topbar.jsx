@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { signalRService } from '../../services/signalRService';
 import { notificationApi } from '../../api/notificationApi';
 import { ChangePasswordModal } from '../common/ChangePasswordModal';
+import { formatRelativeTime } from '../../utils/formatDate';
 import {
   Bell,
   LogOut,
@@ -15,17 +16,27 @@ import {
   FileText,
   XCircle,
   ExternalLink,
+  Menu,
+  ChevronDown,
+  User as UserIcon,
+  Mail,
+  Building2,
+  Shield,
+  Hash,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
-export const Topbar = () => {
+export const Topbar = ({ onToggleSidebar }) => {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [showNotifications, setShowNotifications] = useState(false);
+  const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showChangePassword, setShowChangePassword] = useState(false);
-  const popoverRef = useRef(null);
+
+  const notifPopoverRef = useRef(null);
+  const profilePopoverRef = useRef(null);
 
   // Tải danh sách thông báo từ Database
   const fetchNotifications = async () => {
@@ -114,11 +125,14 @@ export const Topbar = () => {
     return () => unsubscribe();
   }, [navigate]);
 
-  // Click outside to close notification popover
+  // Click outside to close notification & profile popovers
   useEffect(() => {
     const handleClickOutside = (e) => {
-      if (popoverRef.current && !popoverRef.current.contains(e.target)) {
+      if (notifPopoverRef.current && !notifPopoverRef.current.contains(e.target)) {
         setShowNotifications(false);
+      }
+      if (profilePopoverRef.current && !profilePopoverRef.current.contains(e.target)) {
+        setShowProfileMenu(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -158,37 +172,38 @@ export const Topbar = () => {
     }
   };
 
-  // Format thời gian tương đối
-  const formatRelativeTime = (isoString) => {
-    if (!isoString) return '';
-    try {
-      const date = new Date(isoString);
-      const diffMs = Date.now() - date.getTime();
-      const diffSec = Math.floor(diffMs / 1000);
-      if (diffSec < 60) return 'Vừa xong';
-      const diffMin = Math.floor(diffSec / 60);
-      if (diffMin < 60) return `${diffMin} phút trước`;
-      const diffHours = Math.floor(diffMin / 60);
-      if (diffHours < 24) return `${diffHours} giờ trước`;
-      const diffDays = Math.floor(diffHours / 24);
-      if (diffDays < 7) return `${diffDays} ngày trước`;
-      return date.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' });
-    } catch {
-      return '';
-    }
+  const employeeCode = user?.id ? `NV${657912330 + user.id}` : 'NV-000';
+
+  const getRoleBadgeClass = (role) => {
+    const r = (role || '').toLowerCase();
+    if (r === 'admin') return 'bg-purple-100 text-purple-700 border-purple-200';
+    if (r === 'hr') return 'bg-indigo-100 text-indigo-700 border-indigo-200';
+    if (r === 'manager') return 'bg-emerald-100 text-emerald-700 border-emerald-200';
+    return 'bg-blue-100 text-blue-700 border-blue-200';
   };
 
   return (
-    <header className="h-16 bg-white border-b border-slate-200 px-8 flex items-center justify-between sticky top-0 z-30">
-      <div>
-        <h2 className="text-lg font-bold text-slate-800 tracking-tight">
-          Hệ thống Quản lý Ngày nghỉ
-        </h2>
+    <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 lg:px-8 flex items-center justify-between sticky top-0 z-30 shadow-xs">
+      {/* Left: Mobile hamburger & Logo/Title */}
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          onClick={onToggleSidebar}
+          className="lg:hidden p-2 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
+          aria-label="Mở menu"
+        >
+          <Menu className="w-5 h-5" />
+        </button>
+        <div>
+          <h2 className="text-base sm:text-lg font-bold text-slate-800 tracking-tight flex items-center gap-2">
+            Hệ thống Quản lý Ngày nghỉ
+          </h2>
+        </div>
       </div>
 
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-2 sm:gap-4">
         {/* Real-time Notification Bell */}
-        <div className="relative" ref={popoverRef}>
+        <div className="relative" ref={notifPopoverRef}>
           <button
             onClick={() => setShowNotifications(!showNotifications)}
             className="relative p-2.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
@@ -202,7 +217,7 @@ export const Topbar = () => {
             )}
           </button>
 
-          {/* Popover */}
+          {/* Notification Popover */}
           {showNotifications && (
             <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-2xl shadow-2xl border border-slate-100 py-3 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
               <div className="flex items-center justify-between px-4 pb-3 border-b border-slate-100">
@@ -299,33 +314,92 @@ export const Topbar = () => {
           )}
         </div>
 
-        {/* User profile dropdown & logout */}
-        <div className="flex items-center gap-3 pl-3 border-l border-slate-200">
-          <div className="w-9 h-9 rounded-xl bg-slate-100 border border-slate-200 text-blue-700 font-bold flex items-center justify-center text-sm">
-            {user?.fullName?.charAt(0) || 'U'}
-          </div>
-          <div className="hidden sm:block text-left">
-            <p className="text-xs font-bold text-slate-800 truncate max-w-[140px]">
-              {user?.fullName || 'Người dùng'}
-            </p>
-            <p className="text-[11px] text-slate-400 truncate max-w-[140px]">
-              {user?.department || user?.role || 'Nhân viên'}
-            </p>
-          </div>
+        {/* User Profile Popover & Quick Actions */}
+        <div className="relative pl-2 sm:pl-3 border-l border-slate-200" ref={profilePopoverRef}>
           <button
-            onClick={() => setShowChangePassword(true)}
-            className="p-2 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-xl transition-colors ml-1 cursor-pointer"
-            title="Đổi mật khẩu"
+            type="button"
+            onClick={() => setShowProfileMenu(!showProfileMenu)}
+            className="flex items-center gap-2.5 p-1.5 rounded-2xl hover:bg-slate-100 transition-colors cursor-pointer text-left group"
           >
-            <KeyRound className="w-4 h-4" />
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-600 text-white font-bold flex items-center justify-center text-sm shadow-xs">
+              {user?.fullName?.charAt(0)?.toUpperCase() || 'U'}
+            </div>
+            <div className="hidden sm:block">
+              <p className="text-xs font-bold text-slate-800 truncate max-w-[130px] group-hover:text-blue-600 transition-colors">
+                {user?.fullName || 'Người dùng'}
+              </p>
+              <p className="text-[11px] text-slate-400 truncate max-w-[130px]">
+                {user?.department || user?.role || 'Nhân viên'}
+              </p>
+            </div>
+            <ChevronDown className="w-4 h-4 text-slate-400 group-hover:text-slate-600 transition-transform duration-200 hidden sm:block" />
           </button>
-          <button
-            onClick={logout}
-            className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-colors ml-1 cursor-pointer"
-            title="Đăng xuất"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
+
+          {/* Profile Dropdown Menu */}
+          {showProfileMenu && (
+            <div className="absolute right-0 mt-2 w-72 bg-white rounded-2xl shadow-2xl border border-slate-100 py-3 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
+              {/* Account summary */}
+              <div className="px-4 pb-3 border-b border-slate-100">
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-600 text-white font-bold flex items-center justify-center text-base shadow-sm">
+                    {user?.fullName?.charAt(0)?.toUpperCase() || 'U'}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-bold text-slate-800 truncate">{user?.fullName}</p>
+                    <span
+                      className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold border uppercase tracking-wider ${getRoleBadgeClass(
+                        user?.role
+                      )}`}
+                    >
+                      {user?.role || 'Employee'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="mt-3 pt-3 border-t border-slate-100/80 space-y-1.5 text-xs text-slate-600">
+                  <div className="flex items-center gap-2">
+                    <Hash className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    <span className="font-mono font-semibold text-slate-700">{employeeCode}</span>
+                  </div>
+                  <div className="flex items-center gap-2 truncate">
+                    <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    <span className="truncate">{user?.email || 'N/A'}</span>
+                  </div>
+                  <div className="flex items-center gap-2 truncate">
+                    <Building2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    <span className="truncate">{user?.department || 'Chưa phân phòng ban'}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Actions */}
+              <div className="px-2 pt-2 space-y-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowProfileMenu(false);
+                    setShowChangePassword(true);
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 hover:text-blue-600 hover:bg-blue-50 rounded-xl transition-colors cursor-pointer"
+                >
+                  <KeyRound className="w-4 h-4 text-slate-400" />
+                  Đổi mật khẩu cá nhân
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowProfileMenu(false);
+                    logout();
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 rounded-xl transition-colors cursor-pointer"
+                >
+                  <LogOut className="w-4 h-4 text-rose-500" />
+                  Đăng xuất hệ thống
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
