@@ -7,12 +7,38 @@ const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(() => {
-    const savedUser = localStorage.getItem('user');
-    return savedUser ? JSON.parse(savedUser) : null;
+    try {
+      const savedUser = localStorage.getItem('user');
+      if (!savedUser || savedUser === 'undefined' || savedUser === 'null') return null;
+      return JSON.parse(savedUser);
+    } catch (e) {
+      console.warn('Lỗi phân tích user từ localStorage, đang xóa cache:', e);
+      try {
+        localStorage.removeItem('user');
+      } catch {}
+      return null;
+    }
   });
-  const [token, setToken] = useState(() => localStorage.getItem('token'));
-  const [refreshToken, setRefreshToken] = useState(() => localStorage.getItem('refreshToken'));
-  const [loading, setLoading] = useState(true);
+
+  const [token, setToken] = useState(() => {
+    try {
+      const savedToken = localStorage.getItem('token');
+      return savedToken && savedToken !== 'undefined' && savedToken !== 'null' ? savedToken : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const [refreshToken, setRefreshToken] = useState(() => {
+    try {
+      const savedRef = localStorage.getItem('refreshToken');
+      return savedRef && savedRef !== 'undefined' && savedRef !== 'null' ? savedRef : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     if (token) {
@@ -20,7 +46,6 @@ export const AuthProvider = ({ children }) => {
     } else {
       signalRService.stopConnection();
     }
-    setLoading(false);
   }, [token]);
 
   const login = async (email, password) => {
