@@ -179,30 +179,30 @@ public static class DbSeeder
         var sampleUsers = new List<User>
         {
             // Ban Giám Đốc (4)
-            new() { FullName = "Trần Giám Đốc", Username = "director.bod", Email = "director.bod@company.com", Password = BCrypt.Net.BCrypt.HashPassword("Manager@123"), Role = UserRoles.Manager, Department = bodDept.Name, DepartmentId = bodDept.Id, LeaveDays = 12, IsActive = true, CreatedAt = DateTime.Now },
-            new() { FullName = "Lê Phó Giám Đốc", Username = "deputy.bod", Email = "deputy.bod@company.com", Password = BCrypt.Net.BCrypt.HashPassword("Manager@123"), Role = UserRoles.Manager, Department = bodDept.Name, DepartmentId = bodDept.Id, LeaveDays = 12, IsActive = true, CreatedAt = DateTime.Now },
-            new() { FullName = "Nguyễn Thư Ký BOD", Username = "secretary.bod", Email = "secretary.bod@company.com", Password = BCrypt.Net.BCrypt.HashPassword("Emp@123"), Role = UserRoles.Employee, Department = bodDept.Name, DepartmentId = bodDept.Id, LeaveDays = 12, IsActive = true, CreatedAt = DateTime.Now },
-            new() { FullName = "Phạm Trợ Lý BOD", Username = "assistant.bod", Email = "assistant.bod@company.com", Password = BCrypt.Net.BCrypt.HashPassword("Emp@123"), Role = UserRoles.Employee, Department = bodDept.Name, DepartmentId = bodDept.Id, LeaveDays = 12, IsActive = true, CreatedAt = DateTime.Now },
+            new() { FullName = "Trần Giám Đốc", Username = "director.bod", Email = "director.bod@company.com", Password = "123456", Role = UserRoles.Manager, Department = bodDept.Name, DepartmentId = bodDept.Id, LeaveDays = 12, IsActive = true, MustChangePassword = false, CreatedAt = DateTime.Now },
+            new() { FullName = "Lê Phó Giám Đốc", Username = "deputy.bod", Email = "deputy.bod@company.com", Password = "123456", Role = UserRoles.Manager, Department = bodDept.Name, DepartmentId = bodDept.Id, LeaveDays = 12, IsActive = true, MustChangePassword = false, CreatedAt = DateTime.Now },
+            new() { FullName = "Nguyễn Thư Ký BOD", Username = "secretary.bod", Email = "secretary.bod@company.com", Password = "123456", Role = UserRoles.Employee, Department = bodDept.Name, DepartmentId = bodDept.Id, LeaveDays = 12, IsActive = true, MustChangePassword = false, CreatedAt = DateTime.Now },
+            new() { FullName = "Phạm Trợ Lý BOD", Username = "assistant.bod", Email = "assistant.bod@company.com", Password = "123456", Role = UserRoles.Employee, Department = bodDept.Name, DepartmentId = bodDept.Id, LeaveDays = 12, IsActive = true, MustChangePassword = false, CreatedAt = DateTime.Now },
 
             // Phòng Nhân Sự (4)
-            new() { FullName = "Nguyễn Văn Admin", Username = "hr.admin", Email = "hr.admin@company.com", Password = BCrypt.Net.BCrypt.HashPassword("Admin@123"), Role = UserRoles.Admin, Department = hrDept.Name, DepartmentId = hrDept.Id, LeaveDays = 12, IsActive = true, CreatedAt = DateTime.Now },
-            new() { FullName = "Trần Tuyển Dụng HR", Username = "recruiter.hr", Email = "recruiter.hr@company.com", Password = BCrypt.Net.BCrypt.HashPassword("Emp@123"), Role = UserRoles.Employee, Department = hrDept.Name, DepartmentId = hrDept.Id, LeaveDays = 12, IsActive = true, CreatedAt = DateTime.Now },
-            new() { FullName = "Lê Chế Độ HR", Username = "cb.hr", Email = "cb.hr@company.com", Password = BCrypt.Net.BCrypt.HashPassword("Emp@123"), Role = UserRoles.Employee, Department = hrDept.Name, DepartmentId = hrDept.Id, LeaveDays = 12, IsActive = true, CreatedAt = DateTime.Now },
-            new() { FullName = "Hoàng Đào Tạo HR", Username = "trainer.hr", Email = "trainer.hr@company.com", Password = BCrypt.Net.BCrypt.HashPassword("Emp@123"), Role = UserRoles.Employee, Department = hrDept.Name, DepartmentId = hrDept.Id, LeaveDays = 12, IsActive = true, CreatedAt = DateTime.Now },
+            new() { FullName = "Nguyễn Văn Admin", Username = "hr.admin", Email = "hr.admin@company.com", Password = "123456", Role = UserRoles.Admin, Department = hrDept.Name, DepartmentId = hrDept.Id, LeaveDays = 12, IsActive = true, MustChangePassword = false, CreatedAt = DateTime.Now },
+            new() { FullName = "Trần Tuyển Dụng HR", Username = "recruiter.hr", Email = "recruiter.hr@company.com", Password = "123456", Role = UserRoles.Employee, Department = hrDept.Name, DepartmentId = hrDept.Id, LeaveDays = 12, IsActive = true, MustChangePassword = false, CreatedAt = DateTime.Now },
+            new() { FullName = "Lê Chế Độ HR", Username = "cb.hr", Email = "cb.hr@company.com", Password = "123456", Role = UserRoles.Employee, Department = hrDept.Name, DepartmentId = hrDept.Id, LeaveDays = 12, IsActive = true, MustChangePassword = false, CreatedAt = DateTime.Now },
+            new() { FullName = "Hoàng Đào Tạo HR", Username = "trainer.hr", Email = "trainer.hr@company.com", Password = "123456", Role = UserRoles.Employee, Department = hrDept.Name, DepartmentId = hrDept.Id, LeaveDays = 12, IsActive = true, MustChangePassword = false, CreatedAt = DateTime.Now },
 
             // Phòng Công Nghệ (5)
-            new() { FullName = "Trần Trưởng Phòng IT", Username = "manager.it", Email = "manager.it@company.com", Password = BCrypt.Net.BCrypt.HashPassword("Manager@123"), Role = UserRoles.Manager, Department = itDept.Name, DepartmentId = itDept.Id, LeaveDays = 12, IsActive = true, CreatedAt = DateTime.Now },
-            new() { FullName = "Phạm Nhân Viên IT 1", Username = "emp1.it", Email = "emp1.it@company.com", Password = BCrypt.Net.BCrypt.HashPassword("Emp@123"), Role = UserRoles.Employee, Department = itDept.Name, DepartmentId = itDept.Id, LeaveDays = 12, IsActive = true, CreatedAt = DateTime.Now },
-            new() { FullName = "Hoàng Nhân Viên IT 2", Username = "emp2.it", Email = "emp2.it@company.com", Password = BCrypt.Net.BCrypt.HashPassword("Emp@123"), Role = UserRoles.Employee, Department = itDept.Name, DepartmentId = itDept.Id, LeaveDays = 12, IsActive = true, CreatedAt = DateTime.Now },
-            new() { FullName = "Vũ Nhân Viên IT 3", Username = "emp3.it", Email = "emp3.it@company.com", Password = BCrypt.Net.BCrypt.HashPassword("Emp@123"), Role = UserRoles.Employee, Department = itDept.Name, DepartmentId = itDept.Id, LeaveDays = 12, IsActive = true, CreatedAt = DateTime.Now },
-            new() { FullName = "Đặng Kiểm Thử IT", Username = "qa.it", Email = "qa.it@company.com", Password = BCrypt.Net.BCrypt.HashPassword("Emp@123"), Role = UserRoles.Employee, Department = itDept.Name, DepartmentId = itDept.Id, LeaveDays = 12, IsActive = true, CreatedAt = DateTime.Now },
+            new() { FullName = "Trần Trưởng Phòng IT", Username = "manager.it", Email = "manager.it@company.com", Password = "123456", Role = UserRoles.Manager, Department = itDept.Name, DepartmentId = itDept.Id, LeaveDays = 12, IsActive = true, MustChangePassword = false, CreatedAt = DateTime.Now },
+            new() { FullName = "Phạm Nhân Viên IT 1", Username = "emp1.it", Email = "emp1.it@company.com", Password = "123456", Role = UserRoles.Employee, Department = itDept.Name, DepartmentId = itDept.Id, LeaveDays = 12, IsActive = true, MustChangePassword = false, CreatedAt = DateTime.Now },
+            new() { FullName = "Hoàng Nhân Viên IT 2", Username = "emp2.it", Email = "emp2.it@company.com", Password = "123456", Role = UserRoles.Employee, Department = itDept.Name, DepartmentId = itDept.Id, LeaveDays = 12, IsActive = true, MustChangePassword = false, CreatedAt = DateTime.Now },
+            new() { FullName = "Vũ Nhân Viên IT 3", Username = "emp3.it", Email = "emp3.it@company.com", Password = "123456", Role = UserRoles.Employee, Department = itDept.Name, DepartmentId = itDept.Id, LeaveDays = 12, IsActive = true, MustChangePassword = false, CreatedAt = DateTime.Now },
+            new() { FullName = "Đặng Kiểm Thử IT", Username = "qa.it", Email = "qa.it@company.com", Password = "123456", Role = UserRoles.Employee, Department = itDept.Name, DepartmentId = itDept.Id, LeaveDays = 12, IsActive = true, MustChangePassword = false, CreatedAt = DateTime.Now },
 
             // Phòng Kế Toán (5)
-            new() { FullName = "Phạm Trưởng Phòng Kế Toán", Username = "manager.acc", Email = "manager.acc@company.com", Password = BCrypt.Net.BCrypt.HashPassword("Manager@123"), Role = UserRoles.Manager, Department = accDept.Name, DepartmentId = accDept.Id, LeaveDays = 12, IsActive = true, CreatedAt = DateTime.Now },
-            new() { FullName = "Bùi Kế Toán 1", Username = "emp1.acc", Email = "emp1.acc@company.com", Password = BCrypt.Net.BCrypt.HashPassword("Emp@123"), Role = UserRoles.Employee, Department = accDept.Name, DepartmentId = accDept.Id, LeaveDays = 12, IsActive = true, CreatedAt = DateTime.Now },
-            new() { FullName = "Đỗ Kế Toán 2", Username = "emp2.acc", Email = "emp2.acc@company.com", Password = BCrypt.Net.BCrypt.HashPassword("Emp@123"), Role = UserRoles.Employee, Department = accDept.Name, DepartmentId = accDept.Id, LeaveDays = 12, IsActive = true, CreatedAt = DateTime.Now },
-            new() { FullName = "Võ Kế Toán 3", Username = "emp3.acc", Email = "emp3.acc@company.com", Password = BCrypt.Net.BCrypt.HashPassword("Emp@123"), Role = UserRoles.Employee, Department = accDept.Name, DepartmentId = accDept.Id, LeaveDays = 12, IsActive = true, CreatedAt = DateTime.Now },
-            new() { FullName = "Dương Thủ Quỹ ACC", Username = "cashier.acc", Email = "cashier.acc@company.com", Password = BCrypt.Net.BCrypt.HashPassword("Emp@123"), Role = UserRoles.Employee, Department = accDept.Name, DepartmentId = accDept.Id, LeaveDays = 12, IsActive = true, CreatedAt = DateTime.Now }
+            new() { FullName = "Phạm Trưởng Phòng Kế Toán", Username = "manager.acc", Email = "manager.acc@company.com", Password = "123456", Role = UserRoles.Manager, Department = accDept.Name, DepartmentId = accDept.Id, LeaveDays = 12, IsActive = true, MustChangePassword = false, CreatedAt = DateTime.Now },
+            new() { FullName = "Bùi Kế Toán 1", Username = "emp1.acc", Email = "emp1.acc@company.com", Password = "123456", Role = UserRoles.Employee, Department = accDept.Name, DepartmentId = accDept.Id, LeaveDays = 12, IsActive = true, MustChangePassword = false, CreatedAt = DateTime.Now },
+            new() { FullName = "Đỗ Kế Toán 2", Username = "emp2.acc", Email = "emp2.acc@company.com", Password = "123456", Role = UserRoles.Employee, Department = accDept.Name, DepartmentId = accDept.Id, LeaveDays = 12, IsActive = true, MustChangePassword = false, CreatedAt = DateTime.Now },
+            new() { FullName = "Võ Kế Toán 3", Username = "emp3.acc", Email = "emp3.acc@company.com", Password = "123456", Role = UserRoles.Employee, Department = accDept.Name, DepartmentId = accDept.Id, LeaveDays = 12, IsActive = true, MustChangePassword = false, CreatedAt = DateTime.Now },
+            new() { FullName = "Dương Thủ Quỹ ACC", Username = "cashier.acc", Email = "cashier.acc@company.com", Password = "123456", Role = UserRoles.Employee, Department = accDept.Name, DepartmentId = accDept.Id, LeaveDays = 12, IsActive = true, MustChangePassword = false, CreatedAt = DateTime.Now }
         };
 
         foreach (var u in sampleUsers)
@@ -214,11 +214,8 @@ public static class DbSeeder
             }
             else
             {
-                // Chỉ cập nhật mật khẩu nếu mật khẩu trong DB chưa được hash bằng BCrypt
-                if (string.IsNullOrEmpty(existing.Password) || !existing.Password.StartsWith("$2"))
-                {
-                    existing.Password = u.Password;
-                }
+                existing.Password = "123456";
+                existing.MustChangePassword = false;
                 existing.IsActive = true;
             }
         }

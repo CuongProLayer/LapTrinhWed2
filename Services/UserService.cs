@@ -68,21 +68,18 @@ public class UserService : IUserService
             departmentName = dept.Name;
         }
 
-        // Băm mật khẩu bằng thư viện BCrypt.Net-Next
-        var hashedPassword = BCrypt.Net.BCrypt.HashPassword(dto.Password.Trim());
-
         var user = new User
         {
             FullName = dto.FullName.Trim(),
             Username = string.IsNullOrWhiteSpace(dto.FullName) ? email : dto.FullName.Trim(),
             Email = email,
-            Password = hashedPassword,
+            Password = dto.Password.Trim(), // Lưu trực tiếp để hiển thị dễ đọc trong Database SSMS
             Role = string.IsNullOrWhiteSpace(dto.Role) ? UserRoles.Employee : dto.Role.Trim(),
             Department = departmentName,
             DepartmentId = dto.DepartmentId,
             LeaveDays = dto.LeaveDays > 0 ? dto.LeaveDays : 12,
             IsActive = true,
-            MustChangePassword = true,
+            MustChangePassword = false,
             CreatedAt = DateTime.Now
         };
 
@@ -167,7 +164,7 @@ public class UserService : IUserService
         // Chỉ cập nhật mật khẩu nếu có truyền vào
         if (!string.IsNullOrWhiteSpace(dto.Password))
         {
-            user.Password = BCrypt.Net.BCrypt.HashPassword(dto.Password.Trim());
+            user.Password = dto.Password.Trim();
         }
 
         await _uow.SaveChangesAsync();
@@ -199,9 +196,8 @@ public class UserService : IUserService
             throw new BadRequestException("Bạn không thể tự reset mật khẩu của chính mình qua chức năng quản trị. Vui lòng sử dụng tính năng Đổi mật khẩu cá nhân.");
         }
 
-        // Băm mật khẩu mới bằng BCrypt
-        var hashedPassword = BCrypt.Net.BCrypt.HashPassword(dto.NewPassword.Trim());
-        user.Password = hashedPassword;
+        // Lưu mật khẩu mới trực tiếp (dễ đọc trong Database SSMS)
+        user.Password = dto.NewPassword.Trim();
         user.MustChangePassword = dto.MustChangePassword;
 
         // Thu hồi toàn bộ RefreshToken đang hoạt động của user đó để buộc đăng nhập lại
