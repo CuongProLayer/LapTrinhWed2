@@ -5,6 +5,7 @@ import { Badge } from '../../components/common/Badge';
 import { TableSkeleton } from '../../components/common/LoadingSkeleton';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { Modal } from '../../components/common/Modal';
+import { YearSelector } from '../../components/common/YearSelector';
 import { Check, X, FileText, Search, User, Filter, MessageSquare } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -13,6 +14,7 @@ export const PendingApprovals = () => {
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('Pending');
+  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
   const [searchTerm, setSearchTerm] = useState('');
 
   // Approve State
@@ -29,13 +31,14 @@ export const PendingApprovals = () => {
     const handleNotif = () => fetchRequests();
     window.addEventListener('notification-received', handleNotif);
     return () => window.removeEventListener('notification-received', handleNotif);
-  }, [statusFilter]);
+  }, [statusFilter, selectedYear]);
 
   const fetchRequests = async () => {
     setLoading(true);
     try {
       const res = await leaveApi.getRequests({
         status: statusFilter === 'All' ? undefined : statusFilter,
+        year: selectedYear || undefined,
         searchTerm: searchTerm || undefined,
         pageSize: 50,
       });
@@ -118,6 +121,12 @@ export const PendingApprovals = () => {
         </div>
 
         <div className="flex items-center gap-2 w-full sm:w-auto">
+          <YearSelector
+            selectedYear={selectedYear}
+            onChange={setSelectedYear}
+            showAllOption={true}
+            allLabel="Tất cả các năm"
+          />
           <input
             type="text"
             value={searchTerm}

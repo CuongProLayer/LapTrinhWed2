@@ -3,11 +3,13 @@ import { adminApi } from '../../api/reportApi';
 import { TableSkeleton } from '../../components/common/LoadingSkeleton';
 import { Modal } from '../../components/common/Modal';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
+import { YearSelector } from '../../components/common/YearSelector';
 import { CalendarCheck, Plus, Pencil, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 export const HolidaysManagement = () => {
   const [holidays, setHolidays] = useState([]);
+  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
   const [loading, setLoading] = useState(true);
 
   // Modal State
@@ -28,12 +30,12 @@ export const HolidaysManagement = () => {
 
   useEffect(() => {
     fetchHolidays();
-  }, []);
+  }, [selectedYear]);
 
   const fetchHolidays = async () => {
     setLoading(true);
     try {
-      const res = await adminApi.getHolidays();
+      const res = await adminApi.getHolidays(selectedYear ? { year: selectedYear } : undefined);
       setHolidays(res.data || res || []);
     } catch (err) {
       toast.error('Lỗi khi tải danh sách ngày lễ.');
@@ -121,13 +123,21 @@ export const HolidaysManagement = () => {
           </p>
         </div>
 
-        <button
-          onClick={handleOpenAdd}
-          className="inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-xl shadow-md shadow-blue-500/20 transition-all cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          Thêm ngày lễ
-        </button>
+        <div className="flex items-center gap-3">
+          <YearSelector
+            selectedYear={selectedYear}
+            onChange={setSelectedYear}
+            showAllOption={true}
+            allLabel="Tất cả các năm"
+          />
+          <button
+            onClick={handleOpenAdd}
+            className="inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-xl shadow-md shadow-blue-500/20 transition-all cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            Thêm ngày lễ
+          </button>
+        </div>
       </div>
 
       <div className="bg-white rounded-3xl border border-slate-100 overflow-hidden shadow-xs">

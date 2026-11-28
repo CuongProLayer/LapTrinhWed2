@@ -1,7 +1,9 @@
 using ApiDemo.Data;
 using ApiDemo.DTOs;
 using ApiDemo.DTOs.Common;
+using ApiDemo.DTOs.LeaveBalances;
 using ApiDemo.Models;
+using ApiDemo.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -15,8 +17,52 @@ namespace APIdemo.Controllers;
 public class LeaveBalancesController : ControllerBase
 {
     private readonly AppDbContext _db;
+    private readonly ILeaveBalanceService _leaveBalanceService;
 
-    public LeaveBalancesController(AppDbContext db) => _db = db;
+    public LeaveBalancesController(AppDbContext db, ILeaveBalanceService leaveBalanceService)
+    {
+        _db = db;
+        _leaveBalanceService = leaveBalanceService;
+    }
+
+    /// <summary>Khởi tạo lại quỹ 12 ngày nghỉ cho toàn bộ nhân sự khi sang năm mới (Admin/HR).</summary>
+    [Authorize(Roles = "Admin,HR")]
+    [HttpPost("initialize-year")]
+    public async Task<IActionResult> InitializeYear([FromBody] InitializeYearDto dto)
+    {
+        var currentYear = DateTime.Now.Year;
+        if (dto.Year < 2020 || dto.Year > currentYear + 2)
+        {
+            return BadRequest(ApiResponseFactory.Failure($"Năm khởi tạo không hợp lệ. Chỉ chấp nhận từ 2020 đến {currentYear + 2}."));
+        }
+
+        var result = await _leaveBalanceService.InitializeBalancesForYearAsync(dto.Year);
+        return Ok(ApiResponse<YearInitializationResultDto>.SuccessResult(result, result.Message));
+    }
+
+    /// <summary>Lấy danh sách các năm có dữ liệu phép trong hệ thống.</summary>
+    [HttpGet("available-years")]
+    public async Task<IActionResult> GetAvailableYears()
+    {
+        var years = await _leaveBalanceService.GetAvailableYearsAsync();
+        return Ok(ApiResponse<List<int>>.SuccessResult(years, "Lấy danh sách năm thành công."));
+    }
+
+    /// <summary>Lấy tóm tắt quỹ phép của nhân viên đang đăng nhập theo năm.</summary>
+    [HttpGet("me")]
+    public async Task<IActionResult> GetMyBalance([FromQuery] int? year)
+    {
+        var idClaim = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+                   ?? User.FindFirst("sub")?.Value;
+        if (!int.TryParse(idClaim, out var currentUserId) || currentUserId <= 0)
+        {
+            return Unauthorized(ApiResponseFactory.Failure("Không xác định được danh tính người dùng."));
+        }
+
+        var targetYear = year ?? DateTime.Now.Year;
+        var result = await _leaveBalanceService.GetMyBalanceSummaryAsync(currentUserId, targetYear);
+        return Ok(ApiResponse<UserLeaveBalanceSummaryDto>.SuccessResult(result));
+    }
 
     /// <summary>Lấy danh sách tất cả số dư phép (có thể lọc theo userId, year, leaveTypeId).</summary>
     [HttpGet]

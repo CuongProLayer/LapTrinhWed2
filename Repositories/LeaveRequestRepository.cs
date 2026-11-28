@@ -59,6 +59,12 @@ public class LeaveRequestRepository : ILeaveRequestRepository
             query = query.Where(r => r.EndDate.Date <= queryParams.ToDate.Value.Date);
         }
 
+        if (queryParams.Year.HasValue)
+        {
+            var y = queryParams.Year.Value;
+            query = query.Where(r => r.StartDate.Year == y || r.EndDate.Year == y);
+        }
+
         if (!string.IsNullOrWhiteSpace(queryParams.SearchTerm))
         {
             var s = queryParams.SearchTerm.Trim().ToLower();

@@ -58,10 +58,13 @@ export const adminApi = {
   deleteLeaveType: (id) => axiosClient.delete(`/leave-types/${id}`),
 
   // Holidays
-  getHolidays: () => axiosClient.get('/holidays'),
+  getHolidays: (params) => axiosClient.get('/holidays', { params }),
   createHoliday: (data) => axiosClient.post('/holidays', data),
   updateHoliday: (id, data) => axiosClient.put(`/holidays/${id}`, data),
   deleteHoliday: (id) => axiosClient.delete(`/holidays/${id}`),
+
+  // Leave Balances
+  initializeYear: (year) => axiosClient.post('/leave-balances/initialize-year', { year }),
 
   // Notifications
   getNotifications: () => axiosClient.get('/notifications'),

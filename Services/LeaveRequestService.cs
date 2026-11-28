@@ -129,6 +129,18 @@ public class LeaveRequestService : ILeaveRequestService
 
             foreach (var y in yearsToCheck)
             {
+                // Kiểm tra xem năm y đã được khởi tạo quỹ phép trong LeaveBalances chưa
+                var balanceInYear = await _uow.Context.LeaveBalances
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(lb => lb.UserId == targetUserId && lb.Year == y);
+
+                if (balanceInYear == null)
+                {
+                    isAnnualLimitExceeded = true;
+                    annualLimitErrorMessage = $"Quỹ ngày nghỉ năm {y} chưa được khởi tạo. Vui lòng liên hệ HR/Admin.";
+                    break;
+                }
+
                 var userRequestsInYear = await _uow.Context.LeaveRequests
                     .AsNoTracking()
                     .Where(r => r.UserId == targetUserId &&
@@ -283,7 +295,11 @@ public class LeaveRequestService : ILeaveRequestService
         {
             errorMessage = overlapErrorMessage;
         }
-        else if (isAnnualLimitExceeded || isOutOfBalance || isExceedingBalance)
+        else if (isAnnualLimitExceeded)
+        {
+            errorMessage = annualLimitErrorMessage ?? "Vượt quá giới hạn nghỉ phép trong năm.";
+        }
+        else if (isOutOfBalance || isExceedingBalance)
         {
             errorMessage = isOutOfBalance
                 ? "Bạn đã sử dụng hết 12 ngày nghỉ trong năm nay (Còn lại: 0 ngày). Không thể gửi thêm đơn."
@@ -430,23 +446,11 @@ public class LeaveRequestService : ILeaveRequestService
 
             var year = dto.StartDate.Year;
 
-            // Cập nhật duy nhất 1 bản ghi LeaveBalance của nhân sự trong năm (Quỹ 12 ngày)
+            // Kiểm tra và cập nhật duy nhất 1 bản ghi LeaveBalance của nhân sự trong năm (Quỹ 12 ngày)
             var balance = await _uow.LeaveBalances.GetByUserAndTypeAndYearAsync(dto.UserId, resolvedTypeId, year);
             if (balance is null)
             {
-                balance = new LeaveBalance
-                {
-                    UserId = dto.UserId,
-                    LeaveTypeId = resolvedTypeId,
-                    Year = year,
-                    TotalDays = 12m,
-                    UsedDays = 0,
-                    PendingDays = 0,
-                    CarryOverDays = 0,
-                    UpdatedAt = DateTime.Now
-                };
-                await _uow.LeaveBalances.AddAsync(balance);
-                await _uow.SaveChangesAsync();
+                throw new BadRequestException($"Quỹ ngày nghỉ năm {year} chưa được khởi tạo. Vui lòng liên hệ HR/Admin.");
             }
 
             balance.TotalDays = 12m;

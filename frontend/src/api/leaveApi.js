@@ -31,12 +31,21 @@ export const leaveApi = {
   // Nhân viên hủy đơn
   cancelRequest: (id) => axiosClient.post(`/leave-requests/${id}/cancel`),
 
-  // Tóm tắt quỹ phép của nhân viên
-  getEmployeeSummary: (userId) => axiosClient.get(`/leave-requests/employee-summary/${userId}`),
+  // Tóm tắt quỹ phép của nhân viên (hỗ trợ theo năm)
+  getEmployeeSummary: (userId, year) => axiosClient.get(`/leave-requests/employee-summary/${userId}`, { params: { year } }),
 
   // Danh mục loại phép
   getLeaveTypes: () => axiosClient.get('/leave-types'),
 
   // Quỹ phép
   getLeaveBalances: (params) => axiosClient.get('/leave-balances', { params }),
+
+  // Lấy danh sách các năm có dữ liệu phép
+  getAvailableYears: () => axiosClient.get('/leave-balances/available-years'),
+
+  // Khởi tạo quỹ 12 ngày cho năm mới (Admin/HR)
+  initializeYear: (year) => axiosClient.post('/leave-balances/initialize-year', { year }),
+
+  // Lấy số dư phép của chính mình theo năm
+  getMyBalance: (year) => axiosClient.get('/leave-balances/me', { params: { year } }),
 };

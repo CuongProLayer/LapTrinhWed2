@@ -5,6 +5,7 @@ import { Badge } from '../../components/common/Badge';
 import { TableSkeleton } from '../../components/common/LoadingSkeleton';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { Modal } from '../../components/common/Modal';
+import { YearSelector } from '../../components/common/YearSelector';
 import { Search, Filter, Ban, Eye, FileText, ChevronLeft, ChevronRight } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -16,6 +17,7 @@ export const MyLeaveRequests = () => {
 
   // Filters & Pagination
   const [statusFilter, setStatusFilter] = useState('');
+  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
   const [searchTerm, setSearchTerm] = useState('');
   const [page, setPage] = useState(1);
   const pageSize = 8;
@@ -30,7 +32,7 @@ export const MyLeaveRequests = () => {
     const handleNotif = () => fetchRequests();
     window.addEventListener('notification-received', handleNotif);
     return () => window.removeEventListener('notification-received', handleNotif);
-  }, [user, statusFilter, page]);
+  }, [user, statusFilter, selectedYear, page]);
 
   const fetchRequests = async () => {
     if (!user?.id) return;
@@ -39,6 +41,7 @@ export const MyLeaveRequests = () => {
       const res = await leaveApi.getRequests({
         userId: user.id,
         status: statusFilter,
+        year: selectedYear || undefined,
         searchTerm: searchTerm || undefined,
         pageNumber: page,
         pageSize,
@@ -114,17 +117,29 @@ export const MyLeaveRequests = () => {
           ))}
         </div>
 
-        {/* Search */}
-        <form onSubmit={handleSearch} className="relative w-full sm:w-64">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Tìm theo lý do..."
-            className="w-full pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+        {/* Right filters: Year & Search */}
+        <div className="flex items-center gap-3 w-full sm:w-auto">
+          <YearSelector
+            selectedYear={selectedYear}
+            onChange={(y) => {
+              setSelectedYear(y);
+              setPage(1);
+            }}
+            showAllOption={true}
+            allLabel="Tất cả các năm"
           />
-        </form>
+
+          <form onSubmit={handleSearch} className="relative w-full sm:w-60">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Tìm theo lý do..."
+              className="w-full pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+            />
+          </form>
+        </div>
       </div>
 
       {/* Table */}

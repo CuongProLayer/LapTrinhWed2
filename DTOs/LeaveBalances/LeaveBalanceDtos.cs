@@ -48,3 +48,31 @@ public class LeaveBalanceResponseDto
     public decimal CarryOverDays { get; set; }
     public DateTime UpdatedAt { get; set; }
 }
+
+public class InitializeYearDto
+{
+    [Required(ErrorMessage = "Năm khởi tạo không được để trống.")]
+    [Range(2020, 2100, ErrorMessage = "Năm khởi tạo phải từ 2020 đến 2100.")]
+    public int Year { get; set; }
+}
+
+public class YearInitializationResultDto
+{
+    public int Year { get; set; }
+    public int TotalActiveUsers { get; set; }
+    public int NewlyInitializedCount { get; set; }
+    public int AlreadyExistedCount { get; set; }
+    public string Message { get; set; } = string.Empty;
+}
+
+public class UserLeaveBalanceSummaryDto
+{
+    public bool IsInitialized { get; set; }
+    public int Year { get; set; }
+    public int UserId { get; set; }
+    public decimal TotalDays { get; set; }
+    public decimal UsedDays { get; set; }
+    public decimal PendingDays { get; set; }
+    public decimal RemainingDays => Math.Max(0m, TotalDays - UsedDays - PendingDays);
+    public string? Message { get; set; }
+}

@@ -4,26 +4,28 @@ import { useAuth } from '../../context/AuthContext';
 import { leaveApi } from '../../api/leaveApi';
 import { Badge } from '../../components/common/Badge';
 import { Skeleton } from '../../components/common/LoadingSkeleton';
+import { YearSelector } from '../../components/common/YearSelector';
 import { CalendarPlus, CalendarCheck, Clock, CheckCircle2, History, AlertCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 export const EmployeeDashboard = () => {
   const { user } = useAuth();
+  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
   const [summary, setSummary] = useState(null);
   const [recentRequests, setRecentRequests] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetchDashboardData();
-  }, [user]);
+    fetchDashboardData(selectedYear);
+  }, [user, selectedYear]);
 
-  const fetchDashboardData = async () => {
+  const fetchDashboardData = async (year = selectedYear) => {
     if (!user?.id) return;
     setLoading(true);
     try {
       const [sumRes, reqRes] = await Promise.all([
-        leaveApi.getEmployeeSummary(user.id),
-        leaveApi.getRequests({ userId: user.id, pageNumber: 1, pageSize: 5 }),
+        leaveApi.getEmployeeSummary(user.id, year),
+        leaveApi.getRequests({ userId: user.id, year, pageNumber: 1, pageSize: 5 }),
       ]);
 
       setSummary(sumRes.data || sumRes);
@@ -36,7 +38,8 @@ export const EmployeeDashboard = () => {
   };
 
   const stats = summary?.stats || {};
-  const currentYear = stats.year || new Date().getFullYear();
+  const isInitialized = summary?.isInitialized ?? stats.isInitialized ?? true;
+  const currentYear = selectedYear;
 
   return (
     <div className="space-y-8">
@@ -65,14 +68,29 @@ export const EmployeeDashboard = () => {
 
       {/* Quỹ phép duy nhất 12 ngày/năm */}
       <div>
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-bold text-slate-800 tracking-tight">
-            Quỹ ngày nghỉ năm {currentYear} (Hạn mức 12 ngày/năm)
-          </h2>
-          <span className="text-xs font-semibold px-3 py-1 bg-blue-50 text-blue-700 rounded-full border border-blue-100">
-            Quỹ chung duy nhất
-          </span>
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+          <div className="flex items-center gap-3">
+            <h2 className="text-lg font-bold text-slate-800 tracking-tight">
+              Quỹ ngày nghỉ năm {currentYear} (Hạn mức 12 ngày/năm)
+            </h2>
+            <span className="text-xs font-semibold px-3 py-1 bg-blue-50 text-blue-700 rounded-full border border-blue-100 hidden sm:inline-block">
+              Quỹ chung duy nhất
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-slate-400 font-medium">Lọc theo năm:</span>
+            <YearSelector selectedYear={selectedYear} onChange={setSelectedYear} />
+          </div>
         </div>
+
+        {!isInitialized && !loading && (
+          <div className="mb-4 p-4 bg-amber-50 border border-amber-200 rounded-2xl flex items-center gap-3 text-amber-800 text-sm">
+            <AlertCircle className="w-5 h-5 text-amber-600 shrink-0" />
+            <p>
+              Quỹ ngày nghỉ năm <strong>{currentYear}</strong> chưa được khởi tạo. Vui lòng liên hệ HR/Admin để được cấp hạn mức 12 ngày nghỉ cho năm này.
+            </p>
+          </div>
+        )}
 
         {loading ? (
           <Skeleton className="h-44 rounded-3xl" />

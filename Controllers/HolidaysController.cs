@@ -24,7 +24,7 @@ public class HolidaysController : ControllerBase
         var query = _db.Holidays.AsQueryable();
 
         if (year.HasValue)
-            query = query.Where(h => h.Year == year.Value || h.Year == null);
+            query = query.Where(h => h.Year == year.Value || h.Year == null || h.Date.Year == year.Value);
 
         if (!string.IsNullOrWhiteSpace(type))
             query = query.Where(h => h.Type == type);

@@ -159,7 +159,7 @@ public class LeaveRequestsController : ControllerBase
     /// Lấy thông tin tóm tắt của nhân viên (dành cho Profile & thống kê phép năm).
     /// </summary>
     [HttpGet("employee-summary/{userId:int}")]
-    public async Task<IActionResult> GetEmployeeSummary(int userId)
+    public async Task<IActionResult> GetEmployeeSummary(int userId, [FromQuery] int? year = null)
     {
         var user = await _uow.Context.Users
             .Include(u => u.DepartmentNav)
@@ -172,10 +172,11 @@ public class LeaveRequestsController : ControllerBase
             if (user == null) return NotFound(ApiResponseFactory.Failure("Chưa có dữ liệu người dùng."));
         }
 
-        var currentYear = DateTime.Now.Year;
-        var balances = await _uow.LeaveBalances.GetByUserIdAndYearAsync(user.Id, currentYear);
+        var targetYear = year ?? DateTime.Now.Year;
+        var balances = await _uow.LeaveBalances.GetByUserIdAndYearAsync(user.Id, targetYear);
 
         var balance = balances.FirstOrDefault();
+        bool isInitialized = balance != null;
         decimal totalDays = balance?.TotalDays ?? 12m;
         decimal usedDays = balance?.UsedDays ?? 0m;
         decimal pendingDays = balance?.PendingDays ?? 0m;
@@ -193,9 +194,11 @@ public class LeaveRequestsController : ControllerBase
             position = user.Role,
             email = user.Email,
             manager = managerName,
+            isInitialized,
             stats = new
             {
-                year = currentYear,
+                year = targetYear,
+                isInitialized,
                 annualRemaining = remainingDays,
                 annualTotal = totalDays,
                 annualUsed = usedDays,

@@ -138,7 +138,9 @@ try
     builder.Services.AddScoped<INotificationService, NotificationService>();
     builder.Services.AddScoped<INotificationSender, NotificationService>();
     builder.Services.AddScoped<IReportService, ReportService>();
+    builder.Services.AddScoped<ILeaveBalanceService, LeaveBalanceService>();
     builder.Services.AddHostedService<ApiDemo.BackgroundServices.LeaveReminderBackgroundService>();
+    builder.Services.AddHostedService<ApiDemo.BackgroundServices.AnnualLeaveResetBackgroundService>();
 
     // ========================================
     // SIGNALR

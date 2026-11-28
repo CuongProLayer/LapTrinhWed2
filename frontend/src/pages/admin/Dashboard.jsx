@@ -1,10 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { reportApi, adminApi } from '../../api/reportApi';
 import { Skeleton } from '../../components/common/LoadingSkeleton';
+import { YearSelector } from '../../components/common/YearSelector';
+import { InitializeYearModal } from '../../components/admin/InitializeYearModal';
 import {
   Users,
   Clock,
   CalendarCheck2,
+  CalendarPlus,
   FileSpreadsheet,
   TrendingUp,
   Download,
@@ -28,6 +31,7 @@ export const AdminDashboard = () => {
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
+  const [isInitModalOpen, setIsInitModalOpen] = useState(false);
 
   useEffect(() => {
     fetchStats();
@@ -83,21 +87,24 @@ export const AdminDashboard = () => {
           <p className="text-sm text-slate-500 mt-1">Tổng hợp số liệu ngày nghỉ, nhân sự và biến động phép toàn công ty.</p>
         </div>
 
-        <div className="flex items-center gap-3">
-          <select
-            value={selectedYear}
-            onChange={(e) => setSelectedYear(Number(e.target.value))}
-            className="px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-semibold text-slate-700 shadow-xs focus:outline-none"
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            onClick={() => setIsInitModalOpen(true)}
+            className="inline-flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white font-bold text-sm rounded-xl shadow-md shadow-indigo-600/20 transition-all cursor-pointer"
           >
-            {[2025, 2026, 2027].map((y) => (
-              <option key={y} value={y}>Năm {y}</option>
-            ))}
-          </select>
+            <CalendarPlus className="w-4 h-4" />
+            Khởi tạo quỹ năm mới
+          </button>
+
+          <YearSelector
+            selectedYear={selectedYear}
+            onChange={(y) => setSelectedYear(y)}
+          />
 
           <button
             onClick={handleExportExcel}
             disabled={exporting}
-            className="inline-flex items-center gap-2 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl shadow-md shadow-emerald-600/20 transition-all cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl shadow-md shadow-emerald-600/20 transition-all cursor-pointer disabled:opacity-50"
           >
             <Download className="w-4 h-4" />
             {exporting ? 'Đang xuất Excel...' : 'Xuất Báo cáo Excel'}
@@ -229,6 +236,15 @@ export const AdminDashboard = () => {
           </div>
         </div>
       </div>
+
+      <InitializeYearModal
+        isOpen={isInitModalOpen}
+        onClose={() => setIsInitModalOpen(false)}
+        onSuccess={(newYear) => {
+          setSelectedYear(newYear);
+          fetchStats();
+        }}
+      />
     </div>
   );
 };
