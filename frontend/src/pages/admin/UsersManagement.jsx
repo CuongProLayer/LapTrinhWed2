@@ -29,6 +29,7 @@ export const UsersManagement = () => {
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
   const [totalCount, setTotalCount] = useState(0);
   const [statusFilter, setStatusFilter] = useState('all');
 
@@ -69,12 +70,12 @@ export const UsersManagement = () => {
   useEffect(() => {
     fetchUsers();
     fetchDepartments();
-  }, [page, statusFilter]);
+  }, [page, pageSize, statusFilter]);
 
   const fetchUsers = async () => {
     setLoading(true);
     try {
-      const params = { pageNumber: page, pageSize: 15 };
+      const params = { pageNumber: page, pageSize };
       if (searchTerm.trim()) params.searchTerm = searchTerm.trim();
       if (statusFilter === 'active') params.isActive = true;
       if (statusFilter === 'inactive') params.isActive = false;
@@ -478,6 +479,83 @@ export const UsersManagement = () => {
           </div>
         )}
       </div>
+
+      {/* Pagination & Info */}
+      {!loading && (
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-24">
+          {/* Thông tin tổng số */}
+          <p className="text-sm text-slate-500">
+            Hiển thị{' '}
+            <span className="font-bold text-slate-700">
+              {Math.min((page - 1) * pageSize + 1, totalCount)}–{Math.min(page * pageSize, totalCount)}
+            </span>{' '}
+            trong tổng số{' '}
+            <span className="font-bold text-slate-700">{totalCount}</span> nhân sự
+          </p>
+
+          <div className="flex items-center gap-3">
+            {/* Dropdown số dòng/trang */}
+            <div className="flex items-center gap-2 text-sm text-slate-500">
+              <span>Hiển thị:</span>
+              <select
+                value={pageSize}
+                onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }}
+                className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-sm font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+              >
+                {[10, 20, 50, 100].map((s) => (
+                  <option key={s} value={s}>{s} dòng</option>
+                ))}
+              </select>
+            </div>
+
+            {/* Nút phân trang */}
+            {totalCount > pageSize && (
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  disabled={page === 1}
+                  className="px-3 py-1.5 text-sm font-semibold rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                >
+                  ← Trước
+                </button>
+
+                {Array.from({ length: Math.ceil(totalCount / pageSize) }, (_, i) => i + 1)
+                  .filter((p) => p === 1 || p === Math.ceil(totalCount / pageSize) || Math.abs(p - page) <= 1)
+                  .reduce((acc, p, idx, arr) => {
+                    if (idx > 0 && p - arr[idx - 1] > 1) acc.push('...');
+                    acc.push(p);
+                    return acc;
+                  }, [])
+                  .map((item, idx) =>
+                    item === '...' ? (
+                      <span key={`ellipsis-${idx}`} className="px-2 text-slate-400 text-sm">…</span>
+                    ) : (
+                      <button
+                        key={item}
+                        onClick={() => setPage(item)}
+                        className={`px-3 py-1.5 text-sm font-bold rounded-lg border transition-colors cursor-pointer ${
+                          page === item
+                            ? 'bg-blue-600 text-white border-blue-600 shadow-sm shadow-blue-500/20'
+                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        {item}
+                      </button>
+                    )
+                  )}
+
+                <button
+                  onClick={() => setPage((p) => Math.min(Math.ceil(totalCount / pageSize), p + 1))}
+                  disabled={page >= Math.ceil(totalCount / pageSize)}
+                  className="px-3 py-1.5 text-sm font-semibold rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                >
+                  Sau →
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Modal Add / Edit */}
       <Modal
